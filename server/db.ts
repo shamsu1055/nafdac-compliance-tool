@@ -1,0 +1,593 @@
+import Database from 'better-sqlite3';
+import path from 'path';
+import type {
+  AnalysisSummary,
+  ComplianceAnalysis,
+  ComplianceIssue,
+  ComplianceStatus,
+  IngredientUse,
+  ProductCategory,
+  RegulationRecord,
+} from '../shared/types.ts';
+import { loadVerbatimCosmeticsRegulations } from './regulationsParser.ts';
+
+const DB_PATH = path.resolve(process.cwd(), 'nafdac_regulations.db');
+
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+// Initialize schema
+db.exec(`
+  CREATE TABLE IF NOT EXISTS db_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS regulations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    section_number TEXT UNIQUE NOT NULL,
+    topic TEXT NOT NULL,
+    product_type TEXT NOT NULL,
+    rule_text TEXT NOT NULL,
+    keywords TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS analyses (
+    id TEXT PRIMARY KEY,
+    product_name TEXT NOT NULL,
+    brand_name TEXT NOT NULL DEFAULT '',
+    product_category TEXT NOT NULL,
+    manufacturer_address TEXT NOT NULL DEFAULT '',
+    compliance_status TEXT NOT NULL,
+    analysis_reasoning TEXT NOT NULL DEFAULT '',
+    issues_json TEXT NOT NULL,
+    suggested_corrections_json TEXT NOT NULL,
+    ingredients_json TEXT NOT NULL,
+    key_ingredient_uses_json TEXT NOT NULL,
+    directive_json TEXT NOT NULL,
+    file_name TEXT NOT NULL DEFAULT '',
+    file_mime TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS ingredient_cache (
+    ingredient_key TEXT PRIMARY KEY,
+    description TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS analysis_artworks (
+    analysis_id TEXT PRIMARY KEY REFERENCES analyses(id) ON DELETE CASCADE,
+    mime_type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL
+  );
+`);
+
+// Synchronize regulations table strictly verbatim from the official Gazette text file
+const { sourceHash, rawText: VERBATIM_GAZETTE_TEXT, entries: VERBATIM_ENTRIES } =
+  loadVerbatimCosmeticsRegulations();
+
+const currentHashRow = db
+  .prepare("SELECT value FROM db_meta WHERE key = 'cosmetics_2021_hash'")
+  .get<{ value: string }>();
+
+if (!currentHashRow || currentHashRow.value !== sourceHash) {
+  const syncTx = db.transaction(() => {
+    db.prepare('DELETE FROM regulations').run();
+    const insertStmt = db.prepare(`
+      INSERT INTO regulations (section_number, topic, product_type, rule_text, keywords)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    for (const entry of VERBATIM_ENTRIES) {
+      insertStmt.run(
+        entry.section_number,
+        entry.topic,
+        entry.product_type,
+        entry.rule_text,
+        entry.keywords
+      );
+    }
+    db.prepare(`
+      INSERT INTO db_meta (key, value)
+      VALUES ('cosmetics_2021_hash', ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `).run(sourceHash);
+  });
+  syncTx();
+}
+
+const PRIORITY_MAP: Record<string, string[]> = {
+  'Second Schedule': [
+    'hair dye',
+    'para-phenylenediamine',
+    'coal tar',
+    'pressurized metal',
+    'pressurised metal',
+    'container may explode',
+    '50 degrees celsius',
+    'aerosol',
+    'foaming detergent bath',
+    'bubble bath',
+    'genital use',
+  ],
+  'First Schedule': ['principal display panel', 'information panel', 'inner and outer container'],
+  'Regulation 12': ['registration number', 'nafdac reg', 'reg no', 'assigned number', 'nafdac number'],
+  'Regulation 9(2)': ['pre-printed', 'preprinted'],
+  'Regulation 9(1)': [
+    'expiry date',
+    'date marking',
+    'best before',
+    'exp date',
+    'manufacturing date',
+    'date of manufacture',
+    'mfg date',
+  ],
+  'Regulation 8': ['batch number', 'lot number', 'batch no', 'lot no', 'batch code'],
+  'Regulation 5(9)': ['hypersensitivity', 'allergen', 'allergic'],
+  'Regulation 5(8)': ['pharmaceutically active', 'active drug ingredient'],
+  'Regulation 5(1)': [
+    'ingredients',
+    'composition',
+    'declaration of ingredients',
+    'list of ingredients',
+    'predominance',
+    'inci',
+  ],
+  'Regulation 7(4)': ['10cm', 'small container'],
+  'Regulation 7(3)': ['processing in another country', 'country of manufacture'],
+  'Regulation 7(1)': [
+    'manufacturer name',
+    'location address',
+    'produced by',
+    'packer',
+    'country of origin',
+    'manufacturer address',
+    'factory address',
+  ],
+  'Regulation 6(1)': ['net content', 'metric system', 'average net', 'weight', 'volume', 'quantity', 'net weight'],
+  'Regulation 10': ['storage conditions', 'storage condition', 'store in', 'keep in', 'storage instruction', 'temperature'],
+  'Regulation 11(1)': ['trademark', 'wrong impression of the nature'],
+  'Regulation 4(4)': ['coined', 'fanciful name'],
+  'Regulation 4(1)': ['product name', 'product identity', 'nature of the cosmetic', 'statement of identity', 'common name'],
+  'Regulation 13': ['directions for use', 'how to use', 'utilisation', 'reconstitution', 'usage instructions'],
+  'Regulation 14(1)': ['warning', 'caution', 'safety', 'danger', 'adequate warning', 'precautions', 'flammable'],
+  'Regulation 15(2)': ['unwrapped soap', 'soap not supplied in a container'],
+  'Regulation 15(1)': ['soap'],
+  'Regulation 16(2)': ['deface', 'alter', 'remove any statement'],
+  'Regulation 3(12)': ['english', 'language', 'translated', 'translation'],
+  'Regulation 3(11)': ['claims', 'substantiation', 'substantiated', 'proven', 'medicinal', 'therapeutic', 'cure'],
+  'Regulation 3(4)': [
+    'false',
+    'misleading',
+    'deceptive',
+    'erroneous',
+    'impression',
+    'origin mismatch',
+    'implied origin',
+    'geographical',
+  ],
+  'Regulation 3(2)': ['font size', 'legibility', 'background', 'obscuring', 'clarity', 'readable', 'contrast'],
+  'Regulation 3(1)': ['informative', 'accurate', 'distinct', 'spelling', 'misspelled', 'typo', 'contradictory'],
+  'Regulation 2(2)': ['inner container', 'outer container', 'affixed', 'wrapper'],
+};
+
+const STOP_WORDS = new Set([
+  'the',
+  'is',
+  'in',
+  'and',
+  'to',
+  'a',
+  'of',
+  'for',
+  'on',
+  'with',
+  'as',
+  'by',
+  'an',
+  'this',
+  'that',
+  'product',
+  'label',
+  'missing',
+  'not',
+  'stated',
+  'indicated',
+  'required',
+  'must',
+  'be',
+  'should',
+  'are',
+  'or',
+]);
+
+function tokenize(text: string): Set<string> {
+  if (!text) return new Set();
+  const matches = text.toLowerCase().match(/\b[a-z]{3,}\b/g) || [];
+  return new Set(matches.filter((w) => !STOP_WORDS.has(w)));
+}
+
+export function getRelevantRegulationsContext(_category: ProductCategory): string {
+  // Supply the complete, exact verbatim Cosmetics Products Labelling Regulations, 2021 text
+  return VERBATIM_GAZETTE_TEXT;
+}
+
+export function matchRegulationForIssue(issueDescription: string, _category: ProductCategory): string {
+  const lower = issueDescription.toLowerCase();
+
+  for (const [section, keywords] of Object.entries(PRIORITY_MAP)) {
+    if (keywords.some((kw) => lower.includes(kw))) {
+      return section;
+    }
+  }
+
+  const regs = db
+    .prepare(
+      "SELECT section_number, topic, rule_text, keywords FROM regulations WHERE section_number NOT IN ('Preamble & Enactment', 'Enactment')"
+    )
+    .all<Pick<RegulationRecord, 'section_number' | 'topic' | 'rule_text' | 'keywords'>>();
+
+  const issueTokens = tokenize(issueDescription);
+  let bestSection = 'Regulation 3(6)';
+  let bestScore = 0;
+
+  for (const reg of regs) {
+    const topicTokens = tokenize(reg.topic);
+    const ruleTokens = tokenize(reg.rule_text);
+    const keywordTokens = tokenize(reg.keywords);
+
+    let topicOverlap = 0;
+    let keywordOverlap = 0;
+    let ruleOverlap = 0;
+
+    for (const t of issueTokens) {
+      if (topicTokens.has(t)) topicOverlap++;
+      if (keywordTokens.has(t)) keywordOverlap++;
+      if (ruleTokens.has(t)) ruleOverlap++;
+    }
+
+    let score = keywordOverlap * 4 + topicOverlap * 3 + ruleOverlap;
+
+    for (const rawKw of reg.keywords.split(',')) {
+      const kw = rawKw.trim().toLowerCase();
+      if (kw && lower.includes(kw)) {
+        score += 10;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestSection = reg.section_number;
+    }
+  }
+
+  return bestScore > 2 ? bestSection : 'Regulation 3(6)';
+}
+
+export function listRegulations(search?: string, category?: string): RegulationRecord[] {
+  const conditions: string[] = [];
+  const params: string[] = [];
+
+  if (category && category !== 'All') {
+    conditions.push('product_type LIKE ?');
+    params.push(`%${category}%`);
+  }
+
+  if (search && search.trim()) {
+    const pattern = `%${search.trim()}%`;
+    conditions.push('(section_number LIKE ? OR topic LIKE ? OR rule_text LIKE ? OR keywords LIKE ?)');
+    params.push(pattern, pattern, pattern, pattern);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  return db
+    .prepare(
+      `SELECT id, section_number, topic, product_type, rule_text, keywords FROM regulations ${whereClause} ORDER BY id ASC`
+    )
+    .all<RegulationRecord>(...params);
+}
+
+export function findRegulationBySection(sectionNumber: string): RegulationRecord | undefined {
+  const trimmed = sectionNumber.trim();
+  const lower = trimmed.toLowerCase();
+
+  // Direct Schedule match
+  if (lower.includes('first schedule') || lower === 'schedule 1') {
+    return db
+      .prepare('SELECT id, section_number, topic, product_type, rule_text, keywords FROM regulations WHERE section_number = ? LIMIT 1')
+      .get<RegulationRecord>('First Schedule');
+  }
+  if (lower.includes('second schedule') || lower === 'schedule 2') {
+    return db
+      .prepare('SELECT id, section_number, topic, product_type, rule_text, keywords FROM regulations WHERE section_number = ? LIMIT 1')
+      .get<RegulationRecord>('Second Schedule');
+  }
+
+  const clean = trimmed.replace(/^Regulation\s*/i, '').trim();
+  const exactPattern = clean ? `Regulation ${clean}` : trimmed;
+
+  // 1. Exact match (e.g., "Regulation 3(4)" or "Regulation 12")
+  const exact = db
+    .prepare(
+      'SELECT id, section_number, topic, product_type, rule_text, keywords FROM regulations WHERE LOWER(section_number) = LOWER(?) OR LOWER(section_number) = LOWER(?) LIMIT 1'
+    )
+    .get<RegulationRecord>(trimmed, exactPattern);
+  if (exact) return exact;
+
+  // 2. Parent regulation match (e.g., "Regulation 3" -> aggregate all verbatim subregulations Regulation 3(1), 3(2), ...)
+  if (/^\d+$/.test(clean)) {
+    const children = db
+      .prepare(
+        'SELECT id, section_number, topic, product_type, rule_text, keywords FROM regulations WHERE section_number LIKE ? ORDER BY id ASC'
+      )
+      .all<RegulationRecord>(`Regulation ${clean}(%)`);
+
+    if (children.length > 0) {
+      return {
+        id: children[0].id,
+        section_number: `Regulation ${clean}`,
+        topic: children[0].topic,
+        product_type: children[0].product_type,
+        rule_text: children.map((c) => c.rule_text).join('\n'),
+        keywords: children.map((c) => c.keywords).join(', '),
+      };
+    }
+  }
+
+  // 3. Fallback partial match
+  const likePattern = clean ? `%${clean}%` : `%${trimmed}%`;
+  return db
+    .prepare(
+      'SELECT id, section_number, topic, product_type, rule_text, keywords FROM regulations WHERE section_number LIKE ? ORDER BY id ASC LIMIT 1'
+    )
+    .get<RegulationRecord>(likePattern);
+}
+
+export function buildComplianceDirective(
+  productName: string,
+  category: ProductCategory,
+  issues: ComplianceIssue[]
+): string[] {
+  const regTitle =
+    category === 'Cosmetics'
+      ? 'Cosmetics Products Labelling Regulations, 2021'
+      : category === 'Household Products'
+      ? 'NAFDAC Household & Chemical Product Labelling Regulations'
+      : 'NAFDAC Pre-Packaged Food Labelling Regulations';
+
+  if (issues.length === 0) {
+    return [
+      `The submitted label for ${productName} appears compliant with the ${regTitle}. No critical regulatory deficiencies were identified during this review.`,
+    ];
+  }
+
+  const directive: string[] = [
+    `Analysis of ${productName} reveals ${issues.length} non-compliance ${
+      issues.length === 1 ? 'finding' : 'findings'
+    } under the ${regTitle}. The following corrections are required prior to market approval:`,
+  ];
+
+  for (const issue of issues) {
+    const reg = issue.regulation_cited.trim();
+    const hasCitation = reg && issue.description.toLowerCase().includes(reg.toLowerCase());
+    const line = hasCitation || !reg ? issue.description : `${issue.description} (${reg})`;
+    directive.push(`- ${line}`);
+  }
+
+  return directive;
+}
+
+interface AnalysisRow {
+  id: string;
+  product_name: string;
+  brand_name: string;
+  product_category: ProductCategory;
+  manufacturer_address: string;
+  compliance_status: ComplianceStatus;
+  analysis_reasoning: string;
+  issues_json: string;
+  suggested_corrections_json: string;
+  ingredients_json: string;
+  key_ingredient_uses_json: string;
+  directive_json: string;
+  file_name: string;
+  file_mime: string;
+  has_artwork?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function hydrateAnalysis(row: AnalysisRow): ComplianceAnalysis {
+  return {
+    id: row.id,
+    product_name: row.product_name,
+    brand_name: row.brand_name,
+    product_category: row.product_category,
+    manufacturer_address_detected: row.manufacturer_address,
+    compliance_status: row.compliance_status,
+    analysis_reasoning: row.analysis_reasoning,
+    issues: JSON.parse(row.issues_json) as ComplianceIssue[],
+    suggested_corrections: JSON.parse(row.suggested_corrections_json) as string[],
+    ingredients_list: JSON.parse(row.ingredients_json) as string[],
+    key_ingredient_uses: JSON.parse(row.key_ingredient_uses_json) as IngredientUse[],
+    compliance_directive: JSON.parse(row.directive_json) as string[],
+    file_name: row.file_name,
+    file_mime: row.file_mime,
+    has_artwork: Boolean(row.has_artwork),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+export function saveAnalysis(analysis: ComplianceAnalysis): void {
+  db.prepare(`
+    INSERT INTO analyses (
+      id, product_name, brand_name, product_category, manufacturer_address,
+      compliance_status, analysis_reasoning, issues_json, suggested_corrections_json,
+      ingredients_json, key_ingredient_uses_json, directive_json,
+      file_name, file_mime, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    analysis.id,
+    analysis.product_name,
+    analysis.brand_name,
+    analysis.product_category,
+    analysis.manufacturer_address_detected,
+    analysis.compliance_status,
+    analysis.analysis_reasoning,
+    JSON.stringify(analysis.issues),
+    JSON.stringify(analysis.suggested_corrections),
+    JSON.stringify(analysis.ingredients_list),
+    JSON.stringify(analysis.key_ingredient_uses),
+    JSON.stringify(analysis.compliance_directive),
+    analysis.file_name,
+    analysis.file_mime,
+    analysis.created_at,
+    analysis.updated_at
+  );
+}
+
+export function listAnalyses(): AnalysisSummary[] {
+  const rows = db
+    .prepare(
+      'SELECT id, product_name, brand_name, product_category, compliance_status, issues_json, file_name, created_at, updated_at FROM analyses ORDER BY created_at DESC LIMIT 50'
+    )
+    .all<
+      Pick<
+        AnalysisRow,
+        | 'id'
+        | 'product_name'
+        | 'brand_name'
+        | 'product_category'
+        | 'compliance_status'
+        | 'issues_json'
+        | 'file_name'
+        | 'created_at'
+        | 'updated_at'
+      >
+    >();
+
+  return rows.map((r) => {
+    let issuesCount = 0;
+    try {
+      const parsed = JSON.parse(r.issues_json);
+      issuesCount = Array.isArray(parsed) ? parsed.length : 0;
+    } catch {
+      issuesCount = 0;
+    }
+    return {
+      id: r.id,
+      product_name: r.product_name,
+      brand_name: r.brand_name,
+      product_category: r.product_category,
+      compliance_status: r.compliance_status,
+      issues_count: issuesCount,
+      file_name: r.file_name,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    };
+  });
+}
+
+export function saveAnalysisArtwork(analysisId: string, mimeType: string, data: Buffer): void {
+  db.prepare(`
+    INSERT INTO analysis_artworks (analysis_id, mime_type, data, created_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(analysis_id) DO UPDATE SET mime_type = excluded.mime_type, data = excluded.data, created_at = excluded.created_at
+  `).run(analysisId, mimeType, data, new Date().toISOString());
+}
+
+export function getAnalysisArtwork(
+  analysisId: string
+): { mime_type: string; data: Buffer } | undefined {
+  return db
+    .prepare('SELECT mime_type, data FROM analysis_artworks WHERE analysis_id = ?')
+    .get<{ mime_type: string; data: Buffer }>(analysisId);
+}
+
+export function getAnalysisById(id: string): ComplianceAnalysis | undefined {
+  const row = db
+    .prepare(`
+      SELECT a.*,
+        EXISTS(SELECT 1 FROM analysis_artworks aw WHERE aw.analysis_id = a.id) AS has_artwork
+      FROM analyses a
+      WHERE a.id = ?
+    `)
+    .get<AnalysisRow>(id);
+  return row ? hydrateAnalysis(row) : undefined;
+}
+
+export interface AnalysisPatchPayload {
+  issues?: ComplianceIssue[];
+  suggested_corrections?: string[];
+  product_name?: string;
+  brand_name?: string;
+  manufacturer_address_detected?: string;
+}
+
+export function updateAnalysisRecord(
+  id: string,
+  payload: AnalysisPatchPayload
+): ComplianceAnalysis | undefined {
+  const existing = getAnalysisById(id);
+  if (!existing) return undefined;
+
+  const nextIssues = payload.issues ?? existing.issues;
+  const nextProductName = payload.product_name ?? existing.product_name;
+  const nextBrandName = payload.brand_name ?? existing.brand_name;
+  const nextAddress = payload.manufacturer_address_detected ?? existing.manufacturer_address_detected;
+  const nextCorrections = payload.suggested_corrections ?? existing.suggested_corrections;
+  const status: ComplianceStatus = nextIssues.length === 0 ? 'Compliant' : 'Non-Compliant';
+  const directive = buildComplianceDirective(nextProductName, existing.product_category, nextIssues);
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    UPDATE analyses
+    SET product_name = ?,
+        brand_name = ?,
+        manufacturer_address = ?,
+        compliance_status = ?,
+        issues_json = ?,
+        suggested_corrections_json = ?,
+        directive_json = ?,
+        updated_at = ?
+    WHERE id = ?
+  `).run(
+    nextProductName,
+    nextBrandName,
+    nextAddress,
+    status,
+    JSON.stringify(nextIssues),
+    JSON.stringify(nextCorrections),
+    JSON.stringify(directive),
+    now,
+    id
+  );
+
+  return getAnalysisById(id);
+}
+
+export function deleteAnalysis(id: string): boolean {
+  const result = db.prepare('DELETE FROM analyses WHERE id = ?').run(id);
+  return result.changes > 0;
+}
+
+export function getCachedIngredient(ingredient: string): string | undefined {
+  const key = ingredient.trim().toLowerCase();
+  const row = db
+    .prepare('SELECT description FROM ingredient_cache WHERE ingredient_key = ?')
+    .get<{ description: string }>(key);
+  return row?.description;
+}
+
+export function setCachedIngredient(ingredient: string, description: string): void {
+  const key = ingredient.trim().toLowerCase();
+  db.prepare(`
+    INSERT INTO ingredient_cache (ingredient_key, description, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(ingredient_key) DO UPDATE SET description = excluded.description, updated_at = excluded.updated_at
+  `).run(key, description, new Date().toISOString());
+}

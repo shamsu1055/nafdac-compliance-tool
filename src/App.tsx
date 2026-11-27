@@ -1,191 +1,497 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  UploadCloud, 
-  Search, 
-  CheckCircle, 
-  XCircle, 
-  AlertTriangle, 
-  FileText, 
-  Download, 
-  ArrowRight, 
-  Beaker, 
-  Info, 
-  Lightbulb,
-  X
-} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, Menu, PlusCircle, X } from 'lucide-react';
+import type {
+  AnalysisSummary,
+  ComplianceAnalysis,
+  ComplianceIssue,
+  IssueSeverity,
+  RegulationRecord,
+} from '../shared/types.ts';
+import { AdvisoryReportView } from './components/AdvisoryReportView.tsx';
+import { HistoryView } from './components/HistoryView.tsx';
+import { InspectorView } from './components/InspectorView.tsx';
+import { IngredientModal, IssueEditorModal, RegulationModal } from './components/Modals.tsx';
+import { RegulationsLibraryView } from './components/RegulationsLibraryView.tsx';
+import { ResultsView } from './components/ResultsView.tsx';
+import { type AppView, Sidebar } from './components/Sidebar.tsx';
 
-// This is a Demo component to visualize the modernized UI in the AI Studio preview.
-// The actual modernization is applied to the .html files provided in the project root.
+export default function App() {
+  const [activeView, setActiveView] = useState<AppView>('inspector');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-const DemoApp = () => {
-  const [step, setStep] = useState('upload'); // 'upload', 'loading', 'results'
-  const [fileName, setFileName] = useState('');
+  // Theme state synced with <html class="dark">
+  const [isDark, setIsDark] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
+  );
 
-  const handleUpload = (e: React.FormEvent) => {
-    e.preventDefault();
-    setStep('loading');
-    setTimeout(() => setStep('results'), 2000);
+  // Upload & analysis state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewMime, setPreviewMime] = useState<string | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const analysisAbortRef = useRef<AbortController | null>(null);
+
+  // Active analysis & persistent SQLite data
+  const [activeAnalysis, setActiveAnalysis] = useState<ComplianceAnalysis | null>(null);
+  const [historyList, setHistoryList] = useState<AnalysisSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [regulations, setRegulations] = useState<RegulationRecord[]>([]);
+  const [regulationsLoading, setRegulationsLoading] = useState(true);
+  const [isSavingEdits, setIsSavingEdits] = useState(false);
+
+  // Modals & toast feedback
+  const [selectedRegulation, setSelectedRegulation] = useState<string | null>(null);
+  const [gazetteFocusSection, setGazetteFocusSection] = useState<string | null>(null);
+  const [selectedIngredient, setSelectedIngredient] = useState<string | null>(null);
+  const [editingIssueModal, setEditingIssueModal] = useState<{
+    open: boolean;
+    issue: ComplianceIssue | null;
+  }>({ open: false, issue: null });
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const t = window.setTimeout(() => setToastMessage(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [toastMessage]);
+
+  // Clean up object URLs on file change
+  useEffect(() => {
+    if (!selectedFile) {
+      setPreviewUrl(null);
+      setPreviewMime(null);
+      return;
+    }
+    const url = URL.createObjectURL(selectedFile);
+    setPreviewUrl(url);
+    setPreviewMime(selectedFile.type);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [selectedFile]);
+
+  const fetchHistory = useCallback(async () => {
+    try {
+      const res = await fetch('/api/analyses');
+      if (res.ok) {
+        const data = await res.json();
+        setHistoryList(data.analyses || []);
+      }
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  const fetchRegulations = useCallback(async () => {
+    try {
+      const res = await fetch('/api/regulations');
+      if (res.ok) {
+        const data = await res.json();
+        setRegulations(data.regulations || []);
+      }
+    } finally {
+      setRegulationsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHistory();
+    fetchRegulations();
+  }, [fetchHistory, fetchRegulations]);
+
+  const handleToggleTheme = () => {
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    document.documentElement.classList.toggle('dark', nextDark);
+    try {
+      localStorage.setItem('nafdac_theme', nextDark ? 'dark' : 'light');
+    } catch {
+      // ignore storage restrictions
+    }
   };
 
-  if (step === 'loading') {
-    return (
-      <div className="fixed inset-0 bg-slate-900 flex flex-col items-center justify-center text-white p-6 text-center">
-        <div className="relative w-24 h-24 mb-8">
-          <div className="absolute inset-0 border-4 border-emerald-500/20 rounded-full"></div>
-          <div className="absolute inset-0 border-4 border-emerald-500 rounded-full border-t-transparent animate-spin"></div>
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Search className="h-8 w-8 text-emerald-400" />
-          </div>
-        </div>
-        <h2 className="text-2xl font-bold mb-2">Analyzing Label...</h2>
-        <p className="text-emerald-200/70 max-w-xs">Our AI is cross-referencing your label with NAFDAC regulatory databases.</p>
-      </div>
-    );
-  }
+  const handleStartNewInspection = () => {
+    setSelectedFile(null);
+    setAnalyzeError(null);
+    setActiveAnalysis(null);
+    setActiveView('inspector');
+  };
 
-  if (step === 'results') {
-    return (
-      <div className="bg-slate-50 min-h-screen pb-20 font-sans">
-        <header className="bg-white border-b border-slate-200 py-4 sticky top-0 z-30 shadow-sm">
-          <div className="container mx-auto px-4 flex justify-between items-center">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-emerald-700 rounded flex items-center justify-center text-white font-bold">N</div>
-              <h1 className="font-bold text-emerald-900 hidden md:block">Compliance Analysis</h1>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => setStep('upload')} className="text-sm font-medium text-slate-500 hover:text-emerald-600 px-3 py-2 transition-colors">New Analysis</button>
-              <button className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-4 py-2 rounded-lg transition-all flex items-center gap-2">
-                <Download className="h-4 w-4" />
-                <span>Export Report</span>
+  const handleSubmitAnalysis = async () => {
+    if (!selectedFile) return;
+    analysisAbortRef.current?.abort();
+    const controller = new AbortController();
+    analysisAbortRef.current = controller;
+
+    setIsAnalyzing(true);
+    setAnalyzeError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      formData.append('category', 'Cosmetics');
+
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        body: formData,
+        signal: controller.signal,
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Label compliance analysis failed.');
+      }
+
+      setActiveAnalysis(data as ComplianceAnalysis);
+      setActiveView('results');
+      fetchHistory();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        showToast('Label vetting cancelled');
+        return;
+      }
+      setAnalyzeError(err instanceof Error ? err.message : 'Unable to complete label analysis.');
+    } finally {
+      if (analysisAbortRef.current === controller) {
+        analysisAbortRef.current = null;
+      }
+      setIsAnalyzing(false);
+    }
+  };
+
+  const handleCancelAnalysis = () => {
+    analysisAbortRef.current?.abort();
+    analysisAbortRef.current = null;
+    setIsAnalyzing(false);
+  };
+
+  const handleOpenSavedAnalysis = async (id: string) => {
+    try {
+      const res = await fetch(`/api/analyses/${encodeURIComponent(id)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not load saved analysis.');
+      }
+      // Clear current upload preview since this is a previously archived record
+      setSelectedFile(null);
+      setActiveAnalysis(data as ComplianceAnalysis);
+      setActiveView('results');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to open saved analysis.');
+    }
+  };
+
+  const persistUpdatedIssues = async (nextIssues: ComplianceIssue[]) => {
+    if (!activeAnalysis) return;
+    setIsSavingEdits(true);
+    try {
+      const res = await fetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issues: nextIssues }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to save finding changes.');
+      }
+      setActiveAnalysis(data as ComplianceAnalysis);
+      fetchHistory();
+      showToast('Compliance findings updated');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save changes.');
+    } finally {
+      setIsSavingEdits(false);
+    }
+  };
+
+  const handleUpdateMetadata = async (payload: {
+    product_name: string;
+    brand_name: string;
+    manufacturer_address_detected: string;
+  }): Promise<boolean> => {
+    if (!activeAnalysis) return false;
+    setIsSavingEdits(true);
+    try {
+      const res = await fetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to save product details.');
+      }
+      setActiveAnalysis(data as ComplianceAnalysis);
+      fetchHistory();
+      showToast('Product details updated');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save product details.');
+      return false;
+    } finally {
+      setIsSavingEdits(false);
+    }
+  };
+
+  const handleSaveIssue = (payload: {
+    description: string;
+    regulation_cited: string;
+    severity: IssueSeverity;
+  }) => {
+    if (!activeAnalysis) return;
+    const target = editingIssueModal.issue;
+    let nextIssues: ComplianceIssue[];
+
+    if (target) {
+      nextIssues = activeAnalysis.issues.map((item) =>
+        item.id === target.id ? { ...item, ...payload } : item
+      );
+    } else {
+      const newIssue: ComplianceIssue = {
+        id: crypto.randomUUID ? crypto.randomUUID() : `issue-${Date.now()}`,
+        ...payload,
+      };
+      nextIssues = [...activeAnalysis.issues, newIssue];
+    }
+
+    setEditingIssueModal({ open: false, issue: null });
+    persistUpdatedIssues(nextIssues);
+  };
+
+  const handleDeleteIssue = (issueId: string) => {
+    if (!activeAnalysis) return;
+    const nextIssues = activeAnalysis.issues.filter((i) => i.id !== issueId);
+    persistUpdatedIssues(nextIssues);
+  };
+
+  const handleDeleteSavedAnalysis = async (id: string) => {
+    try {
+      const res = await fetch(`/api/analyses/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        throw new Error('Could not delete inspection record.');
+      }
+      setHistoryList((prev) => prev.filter((item) => item.id !== id));
+      if (activeAnalysis?.id === id) {
+        setActiveAnalysis(null);
+      }
+      showToast('Inspection deleted');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Delete failed.');
+    }
+  };
+
+  const breadcrumbLabel = () => {
+    if (activeView === 'inspector') return 'Label Vetting';
+    if (activeView === 'results') return activeAnalysis?.product_name || 'Vetting Report';
+    if (activeView === 'advisory') return 'Official Compliance Advisory';
+    if (activeView === 'history') return 'Vetting Archive';
+    return 'Regulations Gazette';
+  };
+
+  const matchedIngredientUse =
+    selectedIngredient && activeAnalysis
+      ? activeAnalysis.key_ingredient_uses.find(
+          (item) => item.ingredient.toLowerCase() === selectedIngredient.toLowerCase()
+        )?.uses
+      : undefined;
+
+  return (
+    <div className="min-h-screen flex bg-[#F7F5F0] dark:bg-[#121210] text-stone-900 dark:text-stone-100">
+      <Sidebar
+        activeView={activeView}
+        historyCount={historyList.length}
+        isDark={isDark}
+        mobileOpen={mobileMenuOpen}
+        onSelectView={(view) => {
+          if (view === 'inspector' && activeAnalysis && activeView !== 'inspector') {
+            setActiveView('inspector');
+          } else {
+            setActiveView(view);
+          }
+        }}
+        onToggleTheme={handleToggleTheme}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Contextual Top Bar */}
+        <header className="h-[72px] px-4 sm:px-8 bg-[#FBF9F5]/95 dark:bg-[#171614]/95 backdrop-blur-sm border-b border-stone-200/90 dark:border-stone-800 flex items-center justify-between gap-4 sticky top-0 z-20 shrink-0 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden p-2 -ml-2 text-stone-700 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 rounded-lg"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <nav aria-label="Breadcrumb" className="flex items-center gap-2.5 text-[14.5px] min-w-0">
+              <span className="text-stone-500 dark:text-stone-400 hidden sm:inline whitespace-nowrap">
+                Division Desk
+              </span>
+              <span className="text-stone-300 dark:text-stone-700 hidden sm:inline" aria-hidden="true">
+                /
+              </span>
+              <span className="font-semibold text-stone-950 dark:text-stone-50 truncate">
+                {breadcrumbLabel()}
+              </span>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {activeView === 'results' && activeAnalysis && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleStartNewInspection}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[13.5px] font-medium text-stone-700 dark:text-stone-200 hover:text-stone-950 dark:hover:text-white hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span className="hidden sm:inline">New Vetting</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('advisory')}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] text-[#FBF9F5] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Export Advisory</span>
+                </button>
+              </>
+            )}
+
+            {activeView !== 'inspector' && activeView !== 'results' && (
+              <button
+                type="button"
+                onClick={handleStartNewInspection}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] text-[#FBF9F5] transition-colors whitespace-nowrap shrink-0"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>New Vetting</span>
               </button>
-            </div>
+            )}
           </div>
         </header>
 
-        <main className="container mx-auto px-4 py-8 max-w-4xl">
-          <section className="bg-white rounded-2xl shadow-lg border border-slate-100 p-8 mb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div>
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Product Name</p>
-                <h2 className="text-3xl font-bold text-slate-800">GlowRadiance Serum</h2>
-              </div>
-              <div className="flex flex-col items-end">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Status</p>
-                <span className="inline-flex items-center gap-2 px-6 py-2 bg-rose-100 text-rose-700 rounded-full font-bold text-lg border border-rose-200">
-                  <XCircle className="h-6 w-6" />
-                  Non-Compliant
-                </span>
-              </div>
-            </div>
-          </section>
+        {/* Workspace Viewport */}
+        <main className="flex-1 w-full max-w-[1180px] mx-auto px-5 sm:px-9 py-9">
+          {activeView === 'inspector' && (
+            <InspectorView
+              selectedFile={selectedFile}
+              previewUrl={previewUrl}
+              isAnalyzing={isAnalyzing}
+              errorMessage={analyzeError}
+              recentAnalyses={historyList}
+              onSelectFile={setSelectedFile}
+              onSubmitAnalysis={handleSubmitAnalysis}
+              onCancelAnalysis={handleCancelAnalysis}
+              onOpenAnalysis={handleOpenSavedAnalysis}
+              onViewAllHistory={() => setActiveView('history')}
+              onSelectRegulation={setSelectedRegulation}
+              onClearError={() => setAnalyzeError(null)}
+            />
+          )}
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="md:col-span-1 space-y-8">
-              <section className="bg-white rounded-2xl shadow-md border border-slate-100 p-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <Beaker className="text-emerald-600 h-5 w-5" />
-                  <h3 className="font-bold text-slate-800">Ingredients</h3>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {['Aqua', 'Glycerin', 'Niacinamide', 'Phenoxyethanol', 'Fragrance'].map(ing => (
-                    <span key={ing} className="px-2 py-1 bg-slate-100 text-slate-600 rounded text-xs border border-slate-200">{ing}</span>
-                  ))}
-                </div>
-              </section>
-            </div>
+          {activeView === 'results' && activeAnalysis && (
+            <ResultsView
+              analysis={activeAnalysis}
+              previewUrl={previewUrl}
+              previewMime={previewMime}
+              isSaving={isSavingEdits}
+              onSelectRegulation={setSelectedRegulation}
+              onSelectIngredient={setSelectedIngredient}
+              onAddIssue={() => setEditingIssueModal({ open: true, issue: null })}
+              onEditIssue={(issue) => setEditingIssueModal({ open: true, issue })}
+              onDeleteIssue={handleDeleteIssue}
+              onUpdateMetadata={handleUpdateMetadata}
+              onNotify={showToast}
+            />
+          )}
 
-            <div className="md:col-span-2 space-y-8">
-              <section className="bg-white rounded-2xl shadow-md border border-rose-100 p-6">
-                <div className="flex items-center gap-2 mb-6">
-                  <AlertTriangle className="text-rose-600 h-5 w-5" />
-                  <h3 className="font-bold text-slate-800">Regulatory Issues</h3>
-                </div>
-                <div className="space-y-4">
-                  <div className="p-4 bg-rose-50 rounded-xl border border-rose-100 flex justify-between items-start gap-4">
-                    <p className="text-sm text-rose-900 leading-relaxed">Missing NAFDAC Registration Number placeholder on the primary display panel.</p>
-                    <button className="shrink-0 text-[10px] font-bold uppercase tracking-tighter bg-rose-200 text-rose-800 px-2 py-1 rounded">Ref: 12</button>
-                  </div>
-                </div>
-              </section>
+          {activeView === 'advisory' && activeAnalysis && (
+            <AdvisoryReportView
+              analysis={activeAnalysis}
+              onBack={() => setActiveView('results')}
+            />
+          )}
 
-              <section className="bg-emerald-900 rounded-2xl shadow-xl p-8 text-white">
-                <div className="flex items-center gap-2 mb-6">
-                  <FileText className="text-emerald-400 h-6 w-6" />
-                  <h3 className="text-xl font-bold">Compliance Directive</h3>
-                </div>
-                <div className="space-y-4 text-emerald-50/90 leading-relaxed">
-                  <p className="text-sm font-medium border-l-2 border-emerald-500/30 pl-4">This label requires immediate corrections before market approval.</p>
-                  <div className="flex gap-3 items-start ml-2">
-                    <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-                    <p className="text-sm">Ensure the manufacturer's full address is legible and includes the country of origin.</p>
-                  </div>
-                </div>
-              </section>
-            </div>
-          </div>
+          {activeView === 'history' && (
+            <HistoryView
+              analyses={historyList}
+              loading={historyLoading}
+              onOpenAnalysis={handleOpenSavedAnalysis}
+              onDeleteAnalysis={handleDeleteSavedAnalysis}
+              onNewInspection={handleStartNewInspection}
+            />
+          )}
+
+          {activeView === 'regulations' && (
+            <RegulationsLibraryView
+              regulations={regulations}
+              loading={regulationsLoading}
+              initialFocusSection={gazetteFocusSection}
+              onClearInitialFocus={() => setGazetteFocusSection(null)}
+              onNotify={showToast}
+            />
+          )}
         </main>
       </div>
-    );
-  }
 
-  return (
-    <div className="bg-slate-50 text-slate-900 min-h-screen flex flex-col font-sans">
-      <header className="bg-white border-b border-slate-200 py-6 sticky top-0 z-10 shadow-sm">
-        <div className="container mx-auto px-4 flex flex-col items-center">
-          <div className="w-16 h-16 bg-emerald-700 rounded-lg flex items-center justify-center text-white font-bold text-2xl mb-4 shadow-lg">N</div>
-          <h1 className="text-2xl md:text-3xl font-bold text-emerald-900 text-center">Label Compliance Checker</h1>
-          <p className="text-emerald-600 font-medium tracking-wide uppercase text-xs mt-1">Cosmetics & Household Products</p>
+      {/* Modals */}
+      {selectedRegulation && (
+        <RegulationModal
+          section={selectedRegulation}
+          onClose={() => setSelectedRegulation(null)}
+          onOpenInGazette={(section) => {
+            setSelectedRegulation(null);
+            setGazetteFocusSection(section);
+            setActiveView('regulations');
+          }}
+        />
+      )}
+
+      {selectedIngredient && (
+        <IngredientModal
+          ingredient={selectedIngredient}
+          prefilledUse={matchedIngredientUse}
+          onClose={() => setSelectedIngredient(null)}
+        />
+      )}
+
+      {editingIssueModal.open && (
+        <IssueEditorModal
+          initialIssue={editingIssueModal.issue}
+          regulations={regulations}
+          onSave={handleSaveIssue}
+          onClose={() => setEditingIssueModal({ open: false, issue: null })}
+        />
+      )}
+
+      {/* Subtle Toast Notification */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 z-50 no-print flex items-center gap-3 px-4 py-3 rounded-xl bg-stone-950 dark:bg-stone-100 text-[#FBF9F5] dark:text-stone-950 text-[13.5px] font-medium shadow-lg"
+        >
+          <span>{toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            aria-label="Dismiss notification"
+            className="opacity-70 hover:opacity-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-      </header>
-
-      <main className="container mx-auto px-4 py-12 max-w-3xl flex-grow">
-        <section className="text-center mb-12 animate-in fade-in slide-in-from-bottom-2 duration-700">
-          <p className="text-slate-600 text-lg leading-relaxed">
-            Upload your product label to verify compliance with <span className="font-semibold text-emerald-700">NAFDAC regulations</span>. 
-            Our AI-powered system provides instant regulatory feedback.
-          </p>
-        </section>
-
-        <section className="bg-white rounded-2xl shadow-xl border border-slate-100 p-8 mb-10 animate-in fade-in slide-in-from-bottom-4 duration-700 delay-100">
-          <form onSubmit={handleUpload}>
-            <div className="relative group">
-              <input 
-                type="file" 
-                onChange={(e) => setFileName(e.target.files?.[0]?.name || '')}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20" 
-              />
-              <div className="bg-emerald-50/30 border-2 border-dashed border-emerald-200 rounded-xl p-12 text-center transition-all duration-300 group-hover:border-emerald-400 group-hover:bg-emerald-50">
-                <div className="bg-emerald-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 group-hover:scale-110 transition-transform duration-300">
-                  <UploadCloud className="text-emerald-600 h-8 w-8" />
-                </div>
-                <h3 className="text-lg font-semibold text-slate-800 mb-1">{fileName || 'Select Label File'}</h3>
-                <p className="text-slate-500 text-sm">Drag and drop or click to browse</p>
-              </div>
-            </div>
-            <button type="submit" className="w-full mt-8 bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-4 px-6 rounded-xl shadow-lg shadow-emerald-200 transition-all duration-300 flex items-center justify-center gap-2 group">
-              <span>Analyze Label</span>
-              <ArrowRight className="h-5 w-5 group-hover:translate-x-1 transition-transform" />
-            </button>
-          </form>
-        </section>
-
-        <section className="text-center space-y-4">
-          <div className="flex flex-wrap justify-center gap-3">
-            {['PNG', 'JPG', 'JPEG', 'PDF'].map(ext => (
-              <span key={ext} className="px-3 py-1 bg-slate-200 text-slate-700 rounded-full text-xs font-bold uppercase tracking-wider">{ext}</span>
-            ))}
-          </div>
-          <p className="text-slate-400 text-xs italic">Maximum file size: 10MB • PDF: First page only</p>
-        </section>
-      </main>
-
-      <footer className="bg-white border-t border-slate-200 py-8 mt-auto">
-        <div className="container mx-auto px-4 text-center">
-          <p className="text-slate-400 text-sm">Developed by <span className="text-slate-600 font-medium">Babagana, Shamsuddeen</span></p>
-        </div>
-      </footer>
+      )}
     </div>
   );
-};
-
-export default DemoApp;
+}

@@ -1,34 +1,96 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-nafdac-green: #065f46;
-  --color-nafdac-light: #ecfdf5;
+  --font-serif: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-forest-950: #062C20;
+  --color-forest-900: #0B4533;
+  --color-forest-800: #0E5840;
+  --color-forest-700: #136F52;
+  --color-paper: #F7F5F0;
+  --color-paper-soft: #FBF9F5;
+  --color-paper-inset: #F1EDE5;
 }
 
-/* Custom Animations */
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+@layer base {
+  html {
+    font-size: 16px;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-weight: 475;
+    line-height: 1.68;
+  }
+
+  .dark body {
+    font-weight: 490;
+    letter-spacing: 0.008em;
+  }
+
+  h1, h2 {
+    font-family: var(--font-serif);
+    text-wrap: balance;
+    font-optical-sizing: auto;
+  }
+
+  h3, h4 {
+    font-family: var(--font-sans);
+    text-wrap: balance;
+  }
 }
 
-.animate-fade-in {
-  animation: fadeIn 0.5s ease-out forwards;
+.font-editorial {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
 }
 
-/* Modal Backdrop Blur */
-.modal-backdrop {
-  background-color: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(4px);
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
-/* Custom Scrollbar for Modal */
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
+/* Subtle archival scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
 }
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: #f1f1f1;
+::-webkit-scrollbar-track {
+  background: transparent;
 }
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #065f46;
-  border-radius: 10px;
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 108, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 113, 108, 0.48);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  html {
+    background: #ffffff !important;
+    color: #1c1917 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-container {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+  }
 }

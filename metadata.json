@@ -1,5 +1,8 @@
 {
   "name": "NAFDAC Compliance Pro",
   "description": "Professional AI-powered label compliance checker for NAFDAC regulations.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

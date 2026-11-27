@@ -3,18 +3,38 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NAFDAC Compliance Pro</title>
+    <title>Cosmetics and Household Products Division AI Vetting Assistant</title>
     <meta
       name="description"
-      content="Professional AI-powered label compliance checker for NAFDAC regulations."
+      content="Professional AI-powered label compliance vetting assistant for NAFDAC Cosmetics Products Labelling Regulations, 2021."
     />
-    <meta property="og:title" content="NAFDAC Compliance Pro" />
+    <meta property="og:title" content="Cosmetics and Household Products Division AI Vetting Assistant" />
     <meta
       property="og:description"
-      content="Professional AI-powered label compliance checker for NAFDAC regulations."
+      content="Professional AI-powered label compliance vetting assistant for NAFDAC Cosmetics Products Labelling Regulations, 2021."
     />
+    <link rel="icon" type="image/png" href="/static/nafdac-logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400..700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem('nafdac_theme');
+          if (
+            theme === 'dark' ||
+            (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          ) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body>
+  <body class="bg-[#F7F5F0] text-[#1C1917] dark:bg-[#121210] dark:text-[#EDEAE4] selection:bg-emerald-200/70 selection:text-emerald-950 dark:selection:bg-emerald-800/70 dark:selection:text-emerald-50">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

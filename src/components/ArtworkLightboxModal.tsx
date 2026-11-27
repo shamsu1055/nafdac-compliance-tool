@@ -1,0 +1,247 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ExternalLink,
+  RotateCcw,
+  RotateCw,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+
+interface ArtworkLightboxModalProps {
+  src: string;
+  mimeType: string;
+  fileName: string;
+  productName: string;
+  onClose: () => void;
+}
+
+const ZOOM_STEPS = [1, 1.5, 2, 3] as const;
+
+export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
+  src,
+  mimeType,
+  fileName,
+  productName,
+  onClose,
+}) => {
+  const isPdf = mimeType === 'application/pdf';
+  const [zoom, setZoom] = useState<number>(1);
+  const [rotation, setRotation] = useState<number>(0);
+  const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragOrigin, setDragOrigin] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const handleZoomIn = () => {
+    setZoom((z) => {
+      const next = ZOOM_STEPS.find((step) => step > z);
+      return next ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
+    });
+  };
+
+  const handleZoomOut = () => {
+    setZoom((z) => {
+      const prev = [...ZOOM_STEPS].reverse().find((step) => step < z);
+      const nextZoom = prev ?? ZOOM_STEPS[0];
+      if (nextZoom === 1) setOffset({ x: 0, y: 0 });
+      return nextZoom;
+    });
+  };
+
+  const handleReset = () => {
+    setZoom(1);
+    setRotation(0);
+    setOffset({ x: 0, y: 0 });
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      } else if (!isPdf && (e.key === '+' || e.key === '=')) {
+        e.preventDefault();
+        handleZoomIn();
+      } else if (!isPdf && e.key === '-') {
+        e.preventDefault();
+        handleZoomOut();
+      } else if (!isPdf && (e.key === 'r' || e.key === 'R')) {
+        e.preventDefault();
+        setRotation((rot) => (rot + 90) % 360);
+      } else if (!isPdf && e.key === '0') {
+        e.preventDefault();
+        handleReset();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPdf, onClose]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isPdf || zoom <= 1) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+    setDragOrigin({ x: e.clientX - offset.x, y: e.clientY - offset.y });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging) return;
+    setOffset({
+      x: e.clientX - dragOrigin.x,
+      y: e.clientY - dragOrigin.y,
+    });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging) return;
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    setIsDragging(false);
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (isPdf) return;
+    e.preventDefault();
+    if (e.deltaY < 0) {
+      handleZoomIn();
+    } else {
+      handleZoomOut();
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-stone-950/92 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Inspect label artwork for ${productName}`}
+    >
+      {/* Top Inspection Control Bar */}
+      <div className="px-4 sm:px-6 py-3.5 bg-stone-950/90 border-b border-stone-800 flex flex-wrap items-center justify-between gap-4 text-stone-100 shrink-0">
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold text-white truncate">{productName}</p>
+          <p className="text-[12.5px] font-mono text-stone-400 truncate">
+            {fileName || 'Submitted Label Artwork'}
+            {!isPdf && ' · Scroll or use +/- to zoom · Drag to pan · Press R to rotate'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {!isPdf ? (
+            <>
+              <div className="inline-flex items-center rounded-xl bg-stone-900 border border-stone-700/80 p-1">
+                <button
+                  type="button"
+                  onClick={handleZoomOut}
+                  disabled={zoom <= ZOOM_STEPS[0]}
+                  aria-label="Zoom out"
+                  title="Zoom out (-)"
+                  className="p-1.5 rounded-lg text-stone-200 hover:bg-stone-800 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <span className="px-2.5 text-[13px] font-mono tabular-nums text-stone-200 min-w-[54px] text-center">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={handleZoomIn}
+                  disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                  aria-label="Zoom in"
+                  title="Zoom in (+)"
+                  className="p-1.5 rounded-lg text-stone-200 hover:bg-stone-800 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setRotation((rot) => (rot + 90) % 360)}
+                title="Rotate 90° clockwise (R)"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-900 border border-stone-700/80 text-[13px] font-medium text-stone-200 hover:bg-stone-800 transition-colors whitespace-nowrap"
+              >
+                <RotateCw className="w-4 h-4" />
+                <span className="hidden sm:inline">Rotate</span>
+              </button>
+
+              {(zoom !== 1 || rotation !== 0) && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  title="Reset view (0)"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-900 border border-stone-700/80 text-[13px] font-medium text-stone-200 hover:bg-stone-800 transition-colors whitespace-nowrap"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span className="hidden sm:inline">Reset</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <a
+              href={src}
+              download={fileName || 'label-artwork.pdf'}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 border border-stone-700/80 text-[13px] font-medium text-stone-200 hover:bg-stone-800 transition-colors whitespace-nowrap"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>Download PDF</span>
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close artwork viewer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-stone-950 hover:bg-stone-200 text-[13px] font-semibold transition-colors whitespace-nowrap"
+          >
+            <X className="w-4 h-4" />
+            <span>Close</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Inspection Canvas */}
+      <div
+        onWheel={handleWheel}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+        className={`flex-1 overflow-hidden flex items-center justify-center p-4 sm:p-8 select-none ${
+          !isPdf && zoom > 1
+            ? isDragging
+              ? 'cursor-grabbing'
+              : 'cursor-grab'
+            : 'cursor-default'
+        }`}
+      >
+        {isPdf ? (
+          <iframe
+            src={src}
+            title={`PDF label proof for ${productName}`}
+            className="w-full max-w-5xl h-full rounded-xl bg-white border border-stone-700"
+          />
+        ) : (
+          <img
+            src={src}
+            alt={`Zoomed label artwork for ${productName}`}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            onDoubleClick={() => {
+              if (zoom === 1) {
+                setZoom(2);
+              } else {
+                handleReset();
+              }
+            }}
+            style={{
+              transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom}) rotate(${rotation}deg)`,
+            }}
+            className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl transition-transform duration-150 ease-out"
+          />
+        )}
+      </div>
+    </div>
+  );
+};
