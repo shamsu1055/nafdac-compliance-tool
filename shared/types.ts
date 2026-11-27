@@ -56,3 +56,20 @@ export interface RegulationRecord {
   rule_text: string;
   keywords: string;
 }
+
+export interface UsageSnapshot {
+  model: string;
+  pacific_date: string;
+  daily_limit: number;
+  rpm_limit: number;
+  requests_today: number;
+  remaining_today: number;
+  requests_last_minute: number;
+  tokens_today: number;
+  tokens_last_minute: number;
+  avg_tokens_per_scan: number;
+  ingredient_lookups_today: number;
+  reset_at_iso: string;
+  last_request_at: string | null;
+}
+

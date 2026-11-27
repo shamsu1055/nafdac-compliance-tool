@@ -12,12 +12,15 @@ import {
   getAnalysisById,
   getCachedIngredient,
   getRelevantRegulationsContext,
+  getUsageSnapshot,
   listAnalyses,
   listRegulations,
   matchRegulationForIssue,
+  recordApiUsage,
   saveAnalysis,
   saveAnalysisArtwork,
   setCachedIngredient,
+  setUsageLimits,
   updateAnalysisRecord,
   type AnalysisPatchPayload,
 } from './server/db.ts';
@@ -142,6 +145,16 @@ async function startServer() {
         mimeType: file.mimetype,
         category,
         regulationsContext,
+        onUsage: (report) => {
+          recordApiUsage({
+            model: report.model,
+            endpoint: 'label_audit',
+            promptTokens: report.promptTokens,
+            outputTokens: report.outputTokens,
+            totalTokens: report.totalTokens,
+            status: report.status,
+          });
+        },
       });
 
       const issues: ComplianceIssue[] = (aiResult.issues || [])
@@ -219,7 +232,16 @@ async function startServer() {
         return;
       }
 
-      const description = await explainIngredient(ingredient);
+      const description = await explainIngredient(ingredient, (report) => {
+        recordApiUsage({
+          model: report.model,
+          endpoint: 'ingredient_lookup',
+          promptTokens: report.promptTokens,
+          outputTokens: report.outputTokens,
+          totalTokens: report.totalTokens,
+          status: report.status,
+        });
+      });
       setCachedIngredient(ingredient, description);
       res.json({ ingredient, description, cached: false });
     } catch (err) {
@@ -248,6 +270,43 @@ async function startServer() {
       return;
     }
     res.json({ regulation: record });
+  });
+
+  // 3b. Real-Time API Usage & Daily Quota Calculator
+  app.get('/api/usage', (_req: Request, res: Response) => {
+    res.json(getUsageSnapshot());
+  });
+
+  app.patch('/api/usage/limits', (req: Request, res: Response) => {
+    const rawDaily = req.body?.daily_limit;
+    const rawRpm = req.body?.rpm_limit;
+    const updates: { dailyLimit?: number; rpmLimit?: number } = {};
+
+    if (rawDaily !== undefined) {
+      const parsed = Number(rawDaily);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100000) {
+        res.status(400).json({ error: 'Daily request limit must be a whole number between 1 and 100,000.' });
+        return;
+      }
+      updates.dailyLimit = parsed;
+    }
+
+    if (rawRpm !== undefined) {
+      const parsed = Number(rawRpm);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 2000) {
+        res.status(400).json({ error: 'Requests-per-minute limit must be a whole number between 1 and 2,000.' });
+        return;
+      }
+      updates.rpmLimit = parsed;
+    }
+
+    if (updates.dailyLimit === undefined && updates.rpmLimit === undefined) {
+      res.status(400).json({ error: 'Provide a daily_limit or rpm_limit value to update.' });
+      return;
+    }
+
+    setUsageLimits(updates);
+    res.json(getUsageSnapshot());
   });
 
   // 4. Persistent Analysis History CRUD

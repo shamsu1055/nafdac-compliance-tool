@@ -10,8 +10,9 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
-import type { AnalysisSummary } from '../../shared/types.ts';
+import type { AnalysisSummary, UsageSnapshot } from '../../shared/types.ts';
 import { RegulationLinkedText } from './RegulationLinkedText.tsx';
+import { UsageRateCard } from './UsageRateCard.tsx';
 
 interface InspectorViewProps {
   selectedFile: File | null;
@@ -19,6 +20,8 @@ interface InspectorViewProps {
   isAnalyzing: boolean;
   errorMessage: string | null;
   recentAnalyses: AnalysisSummary[];
+  usage: UsageSnapshot | null;
+  usageLoading: boolean;
   onSelectFile: (file: File | null) => void;
   onSubmitAnalysis: () => void;
   onCancelAnalysis: () => void;
@@ -26,6 +29,8 @@ interface InspectorViewProps {
   onViewAllHistory: () => void;
   onSelectRegulation: (section: string) => void;
   onClearError: () => void;
+  onRefreshUsage: () => void;
+  onUpdateUsageLimits: (payload: { daily_limit: number; rpm_limit: number }) => Promise<boolean>;
 }
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -57,6 +62,8 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   isAnalyzing,
   errorMessage,
   recentAnalyses,
+  usage,
+  usageLoading,
   onSelectFile,
   onSubmitAnalysis,
   onCancelAnalysis,
@@ -64,6 +71,8 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   onViewAllHistory,
   onSelectRegulation,
   onClearError,
+  onRefreshUsage,
+  onUpdateUsageLimits,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -161,8 +170,9 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
 
       {/* Main 12-Column Vetting Workbench */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left 7 Columns: Upload Studio */}
-        <section className="lg:col-span-7 bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6 sm:p-9">
+        {/* Left 7 Columns: Upload Studio + Real-Time Quota Tracker */}
+        <div className="lg:col-span-7 space-y-6">
+          <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6 sm:p-9">
           <div className="mb-6">
             <h2 className="text-xl font-semibold text-stone-950 dark:text-stone-50 tracking-tight">
               Submit Product Label Artwork
@@ -360,7 +370,15 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
               </div>
             </>
           )}
-        </section>
+          </section>
+
+          <UsageRateCard
+            usage={usage}
+            loading={usageLoading}
+            onRefresh={onRefreshUsage}
+            onUpdateLimits={onUpdateUsageLimits}
+          />
+        </div>
 
         {/* Right 5 Columns: Vetting Protocol & Recent Vetting Reports */}
         <div className="lg:col-span-5 space-y-6">

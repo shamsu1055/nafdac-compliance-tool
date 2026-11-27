@@ -68,11 +68,20 @@ export interface RawGeminiLabelResult {
   }>;
 }
 
+export interface GeminiUsageReport {
+  model: string;
+  promptTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  status: 'ok' | 'rate_limited' | 'error';
+}
+
 export async function analyzeProductLabel(params: {
   buffer: Buffer;
   mimeType: string;
   category: ProductCategory;
   regulationsContext: string;
+  onUsage?: (report: GeminiUsageReport) => void;
 }): Promise<RawGeminiLabelResult> {
   const ai = getAiClient();
 
@@ -100,93 +109,121 @@ ${params.regulationsContext}`;
     text: `Inspect this ${params.category} product label thoroughly and return your structured NAFDAC compliance assessment.`,
   };
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model: LABEL_AUDIT_MODEL,
-      contents: { parts: [filePart, promptPart] },
-      config: {
-        systemInstruction,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            product_name: {
-              type: Type.STRING,
-              description: 'Full product name extracted from the label, or "Unidentified Product" if unreadable.',
-            },
-            brand_name: {
-              type: Type.STRING,
-              description: 'Brand name detected on the label, or empty string if none.',
-            },
-            manufacturer_address_detected: {
-              type: Type.STRING,
-              description: 'Manufacturer name and full location address detected on the label, or "Not stated".',
-            },
-            analysis_reasoning: {
-              type: Type.STRING,
-              description:
-                'Structured officer audit notes formatted as 3 to 5 short newline-separated lines with clear prefixes, e.g. "Origin Verification: ...\nMandatory Declarations: ...\nIngredients & Claims: ...\nTypography & Quality: ...". Keep each line concise (1–2 sentences) with no markdown asterisks.',
-            },
-            compliance_status: {
-              type: Type.STRING,
-              enum: ['Compliant', 'Non-Compliant'],
-            },
-            issues: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  description: {
-                    type: Type.STRING,
-                    description: 'Clear, specific description of the regulatory deficiency without citing section numbers.',
+  const response = await withRetry(async () => {
+    try {
+      const res = await ai.models.generateContent({
+        model: LABEL_AUDIT_MODEL,
+        contents: { parts: [filePart, promptPart] },
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              product_name: {
+                type: Type.STRING,
+                description: 'Full product name extracted from the label, or "Unidentified Product" if unreadable.',
+              },
+              brand_name: {
+                type: Type.STRING,
+                description: 'Brand name detected on the label, or empty string if none.',
+              },
+              manufacturer_address_detected: {
+                type: Type.STRING,
+                description: 'Manufacturer name and full location address detected on the label, or "Not stated".',
+              },
+              analysis_reasoning: {
+                type: Type.STRING,
+                description:
+                  'Structured officer audit notes formatted as 3 to 5 short newline-separated lines with clear prefixes, e.g. "Origin Verification: ...\nMandatory Declarations: ...\nIngredients & Claims: ...\nTypography & Quality: ...". Keep each line concise (1–2 sentences) with no markdown asterisks.',
+              },
+              compliance_status: {
+                type: Type.STRING,
+                enum: ['Compliant', 'Non-Compliant'],
+              },
+              issues: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    description: {
+                      type: Type.STRING,
+                      description: 'Clear, specific description of the regulatory deficiency without citing section numbers.',
+                    },
+                    severity: {
+                      type: Type.STRING,
+                      enum: ['Critical', 'Major', 'Minor'],
+                    },
                   },
-                  severity: {
-                    type: Type.STRING,
-                    enum: ['Critical', 'Major', 'Minor'],
-                  },
+                  required: ['description', 'severity'],
                 },
-                required: ['description', 'severity'],
+              },
+              suggested_corrections: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Concrete, actionable artwork corrections for the manufacturer.',
+              },
+              ingredients_list: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Every ingredient listed on the label in order.',
+              },
+              key_ingredient_uses: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    ingredient: { type: Type.STRING },
+                    uses: { type: Type.STRING },
+                  },
+                  required: ['ingredient', 'uses'],
+                },
+                description: 'Brief role/function of up to 6 key active or notable ingredients.',
               },
             },
-            suggested_corrections: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-              description: 'Concrete, actionable artwork corrections for the manufacturer.',
-            },
-            ingredients_list: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-              description: 'Every ingredient listed on the label in order.',
-            },
-            key_ingredient_uses: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  ingredient: { type: Type.STRING },
-                  uses: { type: Type.STRING },
-                },
-                required: ['ingredient', 'uses'],
-              },
-              description: 'Brief role/function of up to 6 key active or notable ingredients.',
-            },
+            required: [
+              'product_name',
+              'brand_name',
+              'manufacturer_address_detected',
+              'analysis_reasoning',
+              'compliance_status',
+              'issues',
+              'suggested_corrections',
+              'ingredients_list',
+              'key_ingredient_uses',
+            ],
           },
-          required: [
-            'product_name',
-            'brand_name',
-            'manufacturer_address_detected',
-            'analysis_reasoning',
-            'compliance_status',
-            'issues',
-            'suggested_corrections',
-            'ingredients_list',
-            'key_ingredient_uses',
-          ],
         },
-      },
-    })
-  );
+      });
+      const meta = res.usageMetadata;
+      params.onUsage?.({
+        model: LABEL_AUDIT_MODEL,
+        promptTokens: meta?.promptTokenCount ?? 0,
+        outputTokens: meta?.candidatesTokenCount ?? 0,
+        totalTokens: meta?.totalTokenCount ?? 0,
+        status: 'ok',
+      });
+      return res;
+    } catch (error: unknown) {
+      const status =
+        typeof error === 'object' && error !== null && 'status' in error
+          ? Number((error as { status?: number }).status)
+          : 0;
+      const msg = error instanceof Error ? error.message : '';
+      const isRateLimited = status === 429 || msg.includes('RESOURCE_EXHAUSTED');
+      if (status !== 400 && status !== 401 && status !== 403 && status !== 404) {
+        params.onUsage?.({
+          model: LABEL_AUDIT_MODEL,
+          promptTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          status: isRateLimited ? 'rate_limited' : 'error',
+        });
+      }
+      throw error;
+    }
+  });
 
   const rawText = (response.text ?? '').trim();
   if (!rawText) {
@@ -196,19 +233,31 @@ ${params.regulationsContext}`;
   return JSON.parse(rawText) as RawGeminiLabelResult;
 }
 
-export async function explainIngredient(ingredient: string): Promise<string> {
+export async function explainIngredient(
+  ingredient: string,
+  onUsage?: (report: GeminiUsageReport) => void
+): Promise<string> {
   const ai = getAiClient();
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
+  const response = await withRetry(async () => {
+    const res = await ai.models.generateContent({
       model: INGREDIENT_MODEL,
       contents: `Briefly explain in 2 concise sentences what the ingredient "${ingredient}" does in cosmetics, household, or food products, and note any standard regulatory or safety precaution (e.g. NAFDAC limits, allergen, or skin sensitivity) if applicable.`,
       config: {
         systemInstruction:
           'You are a NAFDAC regulatory toxicologist. Provide clear, factual, plain-text explanations without markdown formatting.',
       },
-    })
-  );
+    });
+    const meta = res.usageMetadata;
+    onUsage?.({
+      model: INGREDIENT_MODEL,
+      promptTokens: meta?.promptTokenCount ?? 0,
+      outputTokens: meta?.candidatesTokenCount ?? 0,
+      totalTokens: meta?.totalTokenCount ?? 0,
+      status: 'ok',
+    });
+    return res;
+  });
 
   const text = (response.text ?? '').trim();
   if (!text) {

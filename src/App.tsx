@@ -6,6 +6,7 @@ import type {
   ComplianceIssue,
   IssueSeverity,
   RegulationRecord,
+  UsageSnapshot,
 } from '../shared/types.ts';
 import { AdvisoryReportView } from './components/AdvisoryReportView.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
@@ -38,6 +39,8 @@ export default function App() {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [regulations, setRegulations] = useState<RegulationRecord[]>([]);
   const [regulationsLoading, setRegulationsLoading] = useState(true);
+  const [usageSnapshot, setUsageSnapshot] = useState<UsageSnapshot | null>(null);
+  const [usageLoading, setUsageLoading] = useState(true);
   const [isSavingEdits, setIsSavingEdits] = useState(false);
 
   // Modals & toast feedback
@@ -99,10 +102,56 @@ export default function App() {
     }
   }, []);
 
+  const fetchUsage = useCallback(async () => {
+    try {
+      const res = await fetch('/api/usage');
+      if (res.ok) {
+        const data = (await res.json()) as UsageSnapshot;
+        setUsageSnapshot(data);
+      }
+    } finally {
+      setUsageLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchHistory();
     fetchRegulations();
-  }, [fetchHistory, fetchRegulations]);
+    fetchUsage();
+  }, [fetchHistory, fetchRegulations, fetchUsage]);
+
+  // Keep rolling 60-second RPM pace fresh while viewing the landing page
+  useEffect(() => {
+    if (activeView !== 'inspector') return;
+    fetchUsage();
+    const interval = window.setInterval(() => {
+      fetchUsage();
+    }, 15_000);
+    return () => window.clearInterval(interval);
+  }, [activeView, fetchUsage]);
+
+  const handleUpdateUsageLimits = async (payload: {
+    daily_limit: number;
+    rpm_limit: number;
+  }): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/usage/limits', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not update quota limits.');
+      }
+      setUsageSnapshot(data as UsageSnapshot);
+      showToast('Daily quota limits updated');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save quota limits.');
+      return false;
+    }
+  };
 
   const handleToggleTheme = () => {
     const nextDark = !isDark;
@@ -161,6 +210,7 @@ export default function App() {
         analysisAbortRef.current = null;
       }
       setIsAnalyzing(false);
+      fetchUsage();
     }
   };
 
@@ -390,6 +440,8 @@ export default function App() {
               isAnalyzing={isAnalyzing}
               errorMessage={analyzeError}
               recentAnalyses={historyList}
+              usage={usageSnapshot}
+              usageLoading={usageLoading}
               onSelectFile={setSelectedFile}
               onSubmitAnalysis={handleSubmitAnalysis}
               onCancelAnalysis={handleCancelAnalysis}
@@ -397,6 +449,8 @@ export default function App() {
               onViewAllHistory={() => setActiveView('history')}
               onSelectRegulation={setSelectedRegulation}
               onClearError={() => setAnalyzeError(null)}
+              onRefreshUsage={fetchUsage}
+              onUpdateUsageLimits={handleUpdateUsageLimits}
             />
           )}
 

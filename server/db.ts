@@ -8,6 +8,7 @@ import type {
   IngredientUse,
   ProductCategory,
   RegulationRecord,
+  UsageSnapshot,
 } from '../shared/types.ts';
 import { loadVerbatimCosmeticsRegulations } from './regulationsParser.ts';
 
@@ -64,6 +65,21 @@ db.exec(`
     data BLOB NOT NULL,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS api_usage_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    model TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    pacific_date TEXT NOT NULL,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ok',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_api_usage_date_model ON api_usage_log (pacific_date, model);
+  CREATE INDEX IF NOT EXISTS idx_api_usage_created ON api_usage_log (created_at);
 `);
 
 // Synchronize regulations table strictly verbatim from the official Gazette text file
@@ -591,3 +607,195 @@ export function setCachedIngredient(ingredient: string, description: string): vo
     ON CONFLICT(ingredient_key) DO UPDATE SET description = excluded.description, updated_at = excluded.updated_at
   `).run(key, description, new Date().toISOString());
 }
+
+/* --- Real-Time API Usage & Daily Quota Tracking (Pacific Time Reset) --- */
+const PRIMARY_AUDIT_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_DAILY_LIMIT = 250;
+const DEFAULT_RPM_LIMIT = 10;
+
+export function getPacificDateString(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function getNextPacificMidnightIso(now: Date = new Date()): string {
+  const todayPt = getPacificDateString(now);
+  const baseMs = Math.floor(now.getTime() / 60_000) * 60_000;
+  let lo = baseMs;
+  let hi = baseMs + 26 * 3600_000;
+  while (hi - lo > 60_000) {
+    const mid = Math.floor((lo + hi) / 2 / 60_000) * 60_000;
+    if (getPacificDateString(new Date(mid)) === todayPt) {
+      lo = mid + 60_000;
+    } else {
+      hi = mid;
+    }
+  }
+  return new Date(hi).toISOString();
+}
+
+// One-time seed from today's existing analyses if api_usage_log has no entries yet
+const usageCountRow = db
+  .prepare('SELECT COUNT(*) AS count FROM api_usage_log')
+  .get<{ count: number }>();
+
+if (usageCountRow && usageCountRow.count === 0) {
+  const todayPt = getPacificDateString(new Date());
+  const existingAnalyses = db
+    .prepare('SELECT created_at FROM analyses ORDER BY created_at ASC')
+    .all<{ created_at: string }>();
+
+  const seedStmt = db.prepare(`
+    INSERT INTO api_usage_log (model, endpoint, pacific_date, prompt_tokens, output_tokens, total_tokens, status, created_at)
+    VALUES (?, 'label_audit', ?, 0, 0, 0, 'ok', ?)
+  `);
+
+  for (const row of existingAnalyses) {
+    const parsed = new Date(row.created_at);
+    if (!Number.isNaN(parsed.getTime()) && getPacificDateString(parsed) === todayPt) {
+      seedStmt.run(PRIMARY_AUDIT_MODEL, todayPt, row.created_at);
+    }
+  }
+}
+
+export function recordApiUsage(params: {
+  model: string;
+  endpoint: 'label_audit' | 'ingredient_lookup';
+  promptTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  status?: 'ok' | 'rate_limited' | 'error';
+}): void {
+  const now = new Date();
+  const pacificDate = getPacificDateString(now);
+  const promptTokens = Math.max(0, Math.round(params.promptTokens ?? 0));
+  const outputTokens = Math.max(0, Math.round(params.outputTokens ?? 0));
+  const totalTokens = Math.max(promptTokens + outputTokens, Math.round(params.totalTokens ?? 0));
+
+  db.prepare(`
+    INSERT INTO api_usage_log (
+      model, endpoint, pacific_date, prompt_tokens, output_tokens, total_tokens, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    params.model,
+    params.endpoint,
+    pacificDate,
+    promptTokens,
+    outputTokens,
+    totalTokens,
+    params.status ?? 'ok',
+    now.toISOString()
+  );
+}
+
+export function getUsageLimits(): { dailyLimit: number; rpmLimit: number } {
+  const dailyRow = db
+    .prepare("SELECT value FROM db_meta WHERE key = 'usage_daily_limit'")
+    .get<{ value: string }>();
+  const rpmRow = db
+    .prepare("SELECT value FROM db_meta WHERE key = 'usage_rpm_limit'")
+    .get<{ value: string }>();
+
+  const dailyParsed = dailyRow ? Number(dailyRow.value) : DEFAULT_DAILY_LIMIT;
+  const rpmParsed = rpmRow ? Number(rpmRow.value) : DEFAULT_RPM_LIMIT;
+
+  return {
+    dailyLimit:
+      Number.isFinite(dailyParsed) && dailyParsed >= 1 ? Math.round(dailyParsed) : DEFAULT_DAILY_LIMIT,
+    rpmLimit:
+      Number.isFinite(rpmParsed) && rpmParsed >= 1 ? Math.round(rpmParsed) : DEFAULT_RPM_LIMIT,
+  };
+}
+
+export function setUsageLimits(params: { dailyLimit?: number; rpmLimit?: number }): {
+  dailyLimit: number;
+  rpmLimit: number;
+} {
+  const upsert = db.prepare(`
+    INSERT INTO db_meta (key, value)
+    VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `);
+
+  if (typeof params.dailyLimit === 'number' && Number.isFinite(params.dailyLimit)) {
+    upsert.run('usage_daily_limit', String(Math.round(params.dailyLimit)));
+  }
+  if (typeof params.rpmLimit === 'number' && Number.isFinite(params.rpmLimit)) {
+    upsert.run('usage_rpm_limit', String(Math.round(params.rpmLimit)));
+  }
+
+  return getUsageLimits();
+}
+
+export function getUsageSnapshot(): UsageSnapshot {
+  const now = new Date();
+  const pacificDate = getPacificDateString(now);
+  const oneMinuteAgoIso = new Date(now.getTime() - 60_000).toISOString();
+  const { dailyLimit, rpmLimit } = getUsageLimits();
+
+  const todayStats = db
+    .prepare(`
+      SELECT
+        COUNT(*) AS requests_today,
+        COALESCE(SUM(total_tokens), 0) AS tokens_today,
+        MAX(created_at) AS last_request_at
+      FROM api_usage_log
+      WHERE pacific_date = ? AND model = ?
+    `)
+    .get<{ requests_today: number; tokens_today: number; last_request_at: string | null }>(
+      pacificDate,
+      PRIMARY_AUDIT_MODEL
+    );
+
+  const minuteStats = db
+    .prepare(`
+      SELECT
+        COUNT(*) AS requests_last_minute,
+        COALESCE(SUM(total_tokens), 0) AS tokens_last_minute
+      FROM api_usage_log
+      WHERE created_at >= ? AND model = ?
+    `)
+    .get<{ requests_last_minute: number; tokens_last_minute: number }>(
+      oneMinuteAgoIso,
+      PRIMARY_AUDIT_MODEL
+    );
+
+  const avgTokenRow = db
+    .prepare(`
+      SELECT AVG(total_tokens) AS avg_tokens
+      FROM api_usage_log
+      WHERE model = ? AND total_tokens > 0
+    `)
+    .get<{ avg_tokens: number | null }>(PRIMARY_AUDIT_MODEL);
+
+  const ingredientRow = db
+    .prepare(`
+      SELECT COUNT(*) AS count
+      FROM api_usage_log
+      WHERE pacific_date = ? AND endpoint = 'ingredient_lookup'
+    `)
+    .get<{ count: number }>(pacificDate);
+
+  const requestsToday = todayStats?.requests_today ?? 0;
+
+  return {
+    model: PRIMARY_AUDIT_MODEL,
+    pacific_date: pacificDate,
+    daily_limit: dailyLimit,
+    rpm_limit: rpmLimit,
+    requests_today: requestsToday,
+    remaining_today: Math.max(0, dailyLimit - requestsToday),
+    requests_last_minute: minuteStats?.requests_last_minute ?? 0,
+    tokens_today: todayStats?.tokens_today ?? 0,
+    tokens_last_minute: minuteStats?.tokens_last_minute ?? 0,
+    avg_tokens_per_scan: avgTokenRow?.avg_tokens ? Math.round(avgTokenRow.avg_tokens) : 0,
+    ingredient_lookups_today: ingredientRow?.count ?? 0,
+    reset_at_iso: getNextPacificMidnightIso(now),
+    last_request_at: todayStats?.last_request_at ?? null,
+  };
+}
+
