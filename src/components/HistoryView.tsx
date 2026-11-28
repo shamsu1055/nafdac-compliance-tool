@@ -52,7 +52,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           <h1 className="text-3xl font-semibold tracking-tight text-stone-950 dark:text-stone-50">
             Vetting Archive
           </h1>
-          <p className="mt-2 text-[15px] text-stone-600 dark:text-stone-400 leading-relaxed">
+          <p className="mt-2 text-[16px] text-stone-700 dark:text-stone-300 leading-[1.78] max-w-[60ch]">
             Reopen, amend officer findings, or export saved NAFDAC compliance advisories.
           </p>
         </div>
@@ -109,7 +109,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             <h2 className="text-lg font-semibold text-stone-950 dark:text-stone-50">
               {analyses.length === 0 ? 'No saved vetting reports yet' : 'No matching reports'}
             </h2>
-            <p className="mt-2 text-[15px] text-stone-600 dark:text-stone-400 max-w-md mx-auto leading-relaxed">
+            <p className="mt-2 text-[16px] text-stone-700 dark:text-stone-300 max-w-[54ch] mx-auto leading-[1.78]">
               {analyses.length === 0
                 ? 'Every product label you vet is archived here so you can refine findings or generate official advisories.'
                 : 'Adjust your search keyword or status filter to view other archived reports.'}

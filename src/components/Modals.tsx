@@ -127,8 +127,10 @@ export const RegulationModal: React.FC<RegulationModalProps> = ({
         </p>
       ) : (
         <div className="space-y-4">
-          <div className="p-5 sm:p-6 rounded-xl bg-[#FBF9F5] dark:bg-[#141311] border border-stone-200 dark:border-stone-800 text-[15.5px] text-stone-900 dark:text-stone-100 leading-[1.78] whitespace-pre-line max-h-[60vh] overflow-y-auto">
-            {regulation.rule_text}
+          <div className="p-5 sm:p-6 rounded-xl bg-[#FBF9F5] dark:bg-[#141311] border border-stone-200 dark:border-stone-800 max-h-[60vh] overflow-y-auto">
+            <p className="text-[16.5px] text-stone-900 dark:text-stone-100 leading-[1.85] max-w-[65ch] whitespace-pre-line">
+              {regulation.rule_text}
+            </p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p className="text-[13px] text-stone-500 dark:text-stone-400">
@@ -221,7 +223,9 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({
       ) : error ? (
         <p className="text-[15px] text-rose-700 dark:text-rose-400 leading-relaxed">{error}</p>
       ) : (
-        <p className="text-[15.5px] text-stone-800 dark:text-stone-200 leading-[1.75]">{description}</p>
+        <p className="text-[16px] text-stone-800 dark:text-stone-200 leading-[1.82] max-w-[60ch]">
+          {description}
+        </p>
       )}
     </ModalShell>
   );

@@ -115,7 +115,7 @@ export const AdvisoryReportView: React.FC<AdvisoryReportViewProps> = ({ analysis
       </div>
 
       {/* Printable Official Advisory Document */}
-      <article className="print-container max-w-4xl mx-auto bg-white text-stone-900 border border-stone-300 rounded-2xl p-8 sm:p-14 shadow-xs">
+      <article className="print-container max-w-[820px] mx-auto bg-white text-stone-900 border border-stone-300 rounded-2xl p-8 sm:p-14 shadow-xs">
         {/* Document Header */}
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-7 border-b-2 border-[#0B4533]">
           <div className="flex items-center gap-5">
@@ -179,7 +179,7 @@ export const AdvisoryReportView: React.FC<AdvisoryReportViewProps> = ({ analysis
         {/* Ingredients Overview */}
         <section className="py-7 border-b border-stone-200 print-avoid-break">
           <h2 className="text-base font-semibold text-stone-950 mb-2.5">Declared Ingredients</h2>
-          <p className="text-[14px] font-mono text-stone-700 leading-[1.75]">
+          <p className="text-[14.5px] font-mono text-stone-700 leading-[1.82] max-w-[68ch]">
             {analysis.ingredients_list.length > 0
               ? analysis.ingredients_list.join(', ')
               : 'No ingredients declaration detected on label.'}
@@ -191,8 +191,8 @@ export const AdvisoryReportView: React.FC<AdvisoryReportViewProps> = ({ analysis
           <h2 className="text-base font-semibold text-[#062C20] mb-4">
             Compliance Directive &amp; Regulatory Findings
           </h2>
-          <div className="p-5 rounded-xl bg-[#0B4533] text-[#FBF9F5] text-[15px] leading-[1.7] mb-5 print-avoid-break">
-            <p>{directiveLead}</p>
+          <div className="p-5 sm:p-6 rounded-xl bg-[#0B4533] text-[#FBF9F5] text-[16px] leading-[1.82] mb-6 print-avoid-break">
+            <p className="max-w-[65ch]">{directiveLead}</p>
           </div>
 
           {analysis.issues.length > 0 && (
@@ -200,14 +200,14 @@ export const AdvisoryReportView: React.FC<AdvisoryReportViewProps> = ({ analysis
               {analysis.issues.map((issue, idx) => (
                 <li
                   key={issue.id}
-                  className="text-[15px] text-stone-900 leading-[1.7] flex gap-3.5 print-avoid-break"
+                  className="text-[16px] text-stone-900 leading-[1.82] max-w-[65ch] flex gap-3.5 print-avoid-break"
                 >
                   <span className="font-editorial text-base tabular-nums text-rose-700 font-semibold shrink-0">
                     {String(idx + 1).padStart(2, '0')}.
                   </span>
                   <span>
                     {issue.description}{' '}
-                    <span className="font-mono text-[13px] font-semibold text-rose-800">
+                    <span className="font-mono text-[13.5px] font-semibold text-rose-800">
                       [{issue.severity} · {issue.regulation_cited}]
                     </span>
                   </span>
@@ -221,7 +221,7 @@ export const AdvisoryReportView: React.FC<AdvisoryReportViewProps> = ({ analysis
         {analysis.suggested_corrections.length > 0 && (
           <section className="py-7 border-b border-stone-200 print-avoid-break">
             <h2 className="text-base font-semibold text-stone-950 mb-4">Recommended Artwork Actions</h2>
-            <ol className="space-y-3 text-[15px] text-stone-800 leading-[1.7]">
+            <ol className="space-y-3.5 text-[16px] text-stone-800 leading-[1.82] max-w-[65ch]">
               {analysis.suggested_corrections.map((correction, i) => (
                 <li key={i} className="flex gap-3.5">
                   <span className="font-editorial text-base tabular-nums text-[#0B4533] font-semibold shrink-0">

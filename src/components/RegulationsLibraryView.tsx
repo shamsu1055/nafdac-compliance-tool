@@ -510,8 +510,8 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
   const proseSizeClass =
     textScale === 'large'
-      ? 'text-[17.5px] leading-[1.82]'
-      : 'text-[15.5px] leading-[1.78]';
+      ? 'text-[18.5px] leading-[1.9]'
+      : 'text-[16.5px] leading-[1.85]';
 
   return (
     <div className="space-y-7">
@@ -1062,7 +1062,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
                             {/* Exact Verbatim Gazette Text */}
                             <p
-                              className={`${proseSizeClass} text-stone-800 dark:text-stone-200 max-w-[70ch] whitespace-pre-line`}
+                              className={`${proseSizeClass} text-stone-800 dark:text-stone-200 max-w-[65ch] whitespace-pre-line`}
                             >
                               <HighlightedText
                                 text={reg.rule_text}

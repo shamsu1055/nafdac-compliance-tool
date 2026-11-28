@@ -554,7 +554,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 </div>
               </div>
 
-              <p className="text-[15.5px] text-emerald-50 leading-[1.72] max-w-[68ch]">
+              <p className="text-[16.5px] text-emerald-50 leading-[1.82] max-w-[64ch]">
                 <RegulationLinkedText
                   text={directiveLead}
                   onSelectRegulation={onSelectRegulation}
@@ -629,7 +629,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         }`}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                          <div className="space-y-2 min-w-0 flex-1 max-w-[68ch]">
+                          <div className="space-y-2.5 min-w-0 flex-1 max-w-[64ch]">
                             <div className="flex flex-wrap items-center gap-2.5 text-[13.5px] font-mono tabular-nums">
                               <span className="font-editorial text-base font-semibold text-stone-500 dark:text-stone-400">
                                 {String(originalIndex + 1).padStart(2, '0')}.
@@ -648,7 +648,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                 {issue.regulation_cited}
                               </button>
                             </div>
-                            <p className="text-[15.5px] text-stone-900 dark:text-stone-100 leading-[1.74]">
+                            <p className="text-[16.5px] text-stone-900 dark:text-stone-100 leading-[1.82]">
                               <RegulationLinkedText
                                 text={issue.description}
                                 onSelectRegulation={onSelectRegulation}
@@ -756,7 +756,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   return (
                     <li
                       key={index}
-                      className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-3.5 text-[15.5px] leading-[1.72] max-w-[68ch]"
+                      className="py-4 first:pt-0 last:pb-0 flex items-start gap-3.5 text-[16px] leading-[1.8] max-w-[64ch]"
                     >
                       <button
                         type="button"
@@ -888,10 +888,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <li key={idx} className="py-4 first:pt-1 last:pb-1">
                     {item.label ? (
                       <>
-                        <p className="text-[14.5px] font-semibold text-stone-950 dark:text-stone-50 mb-1.5">
+                        <p className="text-[15px] font-semibold text-stone-950 dark:text-stone-50 mb-1.5">
                           {item.label}
                         </p>
-                        <p className="text-[15px] text-stone-800 dark:text-stone-200 leading-[1.7]">
+                        <p className="text-[15.5px] text-stone-800 dark:text-stone-200 leading-[1.8] max-w-[60ch]">
                           <RegulationLinkedText
                             text={item.body}
                             onSelectRegulation={onSelectRegulation}
@@ -903,7 +903,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         <span className="font-editorial text-[15px] font-semibold tabular-nums text-[#0B4533] dark:text-emerald-400 shrink-0">
                           {String(idx + 1).padStart(2, '0')}.
                         </span>
-                        <p className="text-[15px] text-stone-800 dark:text-stone-200 leading-[1.7]">
+                        <p className="text-[15.5px] text-stone-800 dark:text-stone-200 leading-[1.8] max-w-[60ch]">
                           <RegulationLinkedText
                             text={item.body}
                             onSelectRegulation={onSelectRegulation}
@@ -1033,7 +1033,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       <dt className="text-[13.5px] font-mono font-semibold text-[#0B4533] dark:text-emerald-400">
                         {item.ingredient}
                       </dt>
-                      <dd className="text-[14.5px] text-stone-800 dark:text-stone-200 leading-[1.65] mt-1">
+                      <dd className="text-[15px] text-stone-800 dark:text-stone-200 leading-[1.75] max-w-[60ch] mt-1">
                         {item.uses}
                       </dd>
                     </div>

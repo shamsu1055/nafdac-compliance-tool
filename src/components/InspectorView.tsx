@@ -6,7 +6,6 @@ import {
   Clock,
   FileText,
   Loader2,
-  ShieldCheck,
   UploadCloud,
   X,
 } from 'lucide-react';
@@ -79,7 +78,6 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [logoError, setLogoError] = useState(false);
 
   useEffect(() => {
     if (!isAnalyzing) {
@@ -135,38 +133,16 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   const displayError = localError || errorMessage;
 
   return (
-    <div className="space-y-10">
-      {/* Institutional Editorial Masthead */}
-      <header className="pb-8 border-b border-stone-300/80 dark:border-stone-800">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-6">
-          {!logoError ? (
-            <img
-              src="/static/nafdac-logo.png"
-              alt="NAFDAC Official Seal"
-              referrerPolicy="no-referrer"
-              onError={() => setLogoError(true)}
-              className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-contain shrink-0 mt-0.5"
-            />
-          ) : (
-            <div className="w-16 h-16 rounded-xl bg-[#0B4533] text-white flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-8 h-8" />
-            </div>
-          )}
-
-          <div className="min-w-0 max-w-3xl">
-            <p className="text-[13px] font-mono text-[#0B4533] dark:text-emerald-400 font-medium">
-              NAFDAC · Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79)
-            </p>
-            <h1 className="mt-2 text-3xl sm:text-[38px] font-semibold tracking-tight text-stone-950 dark:text-stone-50 leading-[1.15]">
-              Cosmetics and Household Products Division AI Vetting Assistant
-            </h1>
-            <p className="mt-3.5 text-[15.5px] sm:text-base text-stone-800 dark:text-stone-200 leading-[1.72] max-w-[66ch]">
-              Upload packaging artwork or a clear product label photograph to vet mandatory statutory declarations,
-              country-of-origin accuracy, ingredient disclosures, and special product cautions prior to approval.
-            </p>
-          </div>
-        </div>
-      </header>
+    <div className="space-y-7">
+      {/* Concise Page Heading */}
+      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5">
+        <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-stone-950 dark:text-stone-50">
+          Label Compliance Vetting
+        </h1>
+        <p className="text-[13px] font-mono text-[#0B4533] dark:text-emerald-400 font-medium">
+          NAFDAC · Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79)
+        </p>
+      </div>
 
       {/* Main 12-Column Vetting Workbench */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -177,7 +153,7 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
             <h2 className="text-xl font-semibold text-stone-950 dark:text-stone-50 tracking-tight">
               Submit Product Label Artwork
             </h2>
-            <p className="mt-1.5 text-[15px] text-stone-700 dark:text-stone-300 leading-relaxed">
+            <p className="mt-1.5 text-[15.5px] text-stone-700 dark:text-stone-300 leading-[1.75] max-w-[60ch]">
               Provide a sharp front or full-wrap packaging proof for line-by-line regulatory inspection.
             </p>
           </div>
@@ -388,11 +364,11 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
             </h2>
             <dl className="divide-y divide-stone-200/90 dark:divide-stone-800">
               <div className="py-4 first:pt-1">
-                <dt className="text-[15px] font-semibold text-stone-950 dark:text-stone-50">
+                <dt className="text-[15.5px] font-semibold text-stone-950 dark:text-stone-50">
                   <span className="font-editorial text-[#0B4533] dark:text-emerald-400 mr-2">01.</span>
                   Origin &amp; Claim Integrity
                 </dt>
-                <dd className="mt-1.5 text-[14.5px] text-stone-800 dark:text-stone-200 leading-[1.68]">
+                <dd className="mt-1.5 text-[15px] text-stone-800 dark:text-stone-200 leading-[1.78] max-w-[60ch]">
                   <RegulationLinkedText
                     text="Cross-checks brand geographical cues against the physical factory address (Regulation 3(4), Regulation 11(1)) and flags unsubstantiated claims (Regulation 3(11))."
                     onSelectRegulation={onSelectRegulation}
@@ -400,11 +376,11 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                 </dd>
               </div>
               <div className="py-4">
-                <dt className="text-[15px] font-semibold text-stone-950 dark:text-stone-50">
+                <dt className="text-[15.5px] font-semibold text-stone-950 dark:text-stone-50">
                   <span className="font-editorial text-[#0B4533] dark:text-emerald-400 mr-2">02.</span>
                   Mandatory Labelling Particulars
                 </dt>
-                <dd className="mt-1.5 text-[14.5px] text-stone-800 dark:text-stone-200 leading-[1.68]">
+                <dd className="mt-1.5 text-[15px] text-stone-800 dark:text-stone-200 leading-[1.78] max-w-[60ch]">
                   <RegulationLinkedText
                     text="Verifies statement of identity (Regulation 4(1)), full factory address (Regulation 7(1)), metric net content (Regulation 6(1)), batch number (Regulation 8), date markings (Regulation 9(1)), storage conditions (Regulation 10), and NAFDAC Reg. No. (Regulation 12)."
                     onSelectRegulation={onSelectRegulation}
@@ -412,11 +388,11 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                 </dd>
               </div>
               <div className="py-4">
-                <dt className="text-[15px] font-semibold text-stone-950 dark:text-stone-50">
+                <dt className="text-[15.5px] font-semibold text-stone-950 dark:text-stone-50">
                   <span className="font-editorial text-[#0B4533] dark:text-emerald-400 mr-2">03.</span>
                   Ingredients &amp; Special Provisions
                 </dt>
-                <dd className="mt-1.5 text-[14.5px] text-stone-800 dark:text-stone-200 leading-[1.68]">
+                <dd className="mt-1.5 text-[15px] text-stone-800 dark:text-stone-200 leading-[1.78] max-w-[60ch]">
                   <RegulationLinkedText
                     text="Reviews descending ingredient lists and hypersensitivity alerts (Regulation 5) plus Second Schedule cautions for hair dyes, aerosols, and bath products."
                     onSelectRegulation={onSelectRegulation}
@@ -424,11 +400,11 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                 </dd>
               </div>
               <div className="py-4 last:pb-1">
-                <dt className="text-[15px] font-semibold text-stone-950 dark:text-stone-50">
+                <dt className="text-[15.5px] font-semibold text-stone-950 dark:text-stone-50">
                   <span className="font-editorial text-[#0B4533] dark:text-emerald-400 mr-2">04.</span>
                   Typography &amp; Legibility Audit
                 </dt>
-                <dd className="mt-1.5 text-[14.5px] text-stone-800 dark:text-stone-200 leading-[1.68]">
+                <dd className="mt-1.5 text-[15px] text-stone-800 dark:text-stone-200 leading-[1.78] max-w-[60ch]">
                   <RegulationLinkedText
                     text="Detects spelling errors (Regulation 3(1)), missing unit symbols (°C, mL, g), English language compliance (Regulation 3(12)), and background contrast issues (Regulation 3(2))."
                     onSelectRegulation={onSelectRegulation}

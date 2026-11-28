@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Menu, PlusCircle, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type {
   AnalysisSummary,
   ComplianceAnalysis,
@@ -14,11 +14,10 @@ import { InspectorView } from './components/InspectorView.tsx';
 import { IngredientModal, IssueEditorModal, RegulationModal } from './components/Modals.tsx';
 import { RegulationsLibraryView } from './components/RegulationsLibraryView.tsx';
 import { ResultsView } from './components/ResultsView.tsx';
-import { type AppView, Sidebar } from './components/Sidebar.tsx';
+import { type AppView, TopHeader } from './components/TopHeader.tsx';
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>('inspector');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Theme state synced with <html class="dark">
   const [isDark, setIsDark] = useState<boolean>(() =>
@@ -337,14 +336,6 @@ export default function App() {
     }
   };
 
-  const breadcrumbLabel = () => {
-    if (activeView === 'inspector') return 'Label Vetting';
-    if (activeView === 'results') return activeAnalysis?.product_name || 'Vetting Report';
-    if (activeView === 'advisory') return 'Official Compliance Advisory';
-    if (activeView === 'history') return 'Vetting Archive';
-    return 'Regulations Gazette';
-  };
-
   const matchedIngredientUse =
     selectedIngredient && activeAnalysis
       ? activeAnalysis.key_ingredient_uses.find(
@@ -353,12 +344,12 @@ export default function App() {
       : undefined;
 
   return (
-    <div className="min-h-screen flex bg-[#F7F5F0] dark:bg-[#121210] text-stone-900 dark:text-stone-100">
-      <Sidebar
+    <div className="min-h-screen flex flex-col bg-[#F7F5F0] dark:bg-[#121210] text-stone-900 dark:text-stone-100">
+      <TopHeader
         activeView={activeView}
+        hasActiveAnalysis={Boolean(activeAnalysis)}
         historyCount={historyList.length}
         isDark={isDark}
-        mobileOpen={mobileMenuOpen}
         onSelectView={(view) => {
           if (view === 'inspector' && activeAnalysis && activeView !== 'inspector') {
             setActiveView('inspector');
@@ -366,73 +357,13 @@ export default function App() {
             setActiveView(view);
           }
         }}
+        onStartNewInspection={handleStartNewInspection}
+        onOpenAdvisory={() => setActiveView('advisory')}
         onToggleTheme={handleToggleTheme}
-        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Contextual Top Bar */}
-        <header className="h-[72px] px-4 sm:px-8 bg-[#FBF9F5]/95 dark:bg-[#171614]/95 backdrop-blur-sm border-b border-stone-200/90 dark:border-stone-800 flex items-center justify-between gap-4 sticky top-0 z-20 shrink-0 no-print">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation menu"
-              className="lg:hidden p-2 -ml-2 text-stone-700 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 rounded-lg"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <nav aria-label="Breadcrumb" className="flex items-center gap-2.5 text-[14.5px] min-w-0">
-              <span className="text-stone-500 dark:text-stone-400 hidden sm:inline whitespace-nowrap">
-                Division Desk
-              </span>
-              <span className="text-stone-300 dark:text-stone-700 hidden sm:inline" aria-hidden="true">
-                /
-              </span>
-              <span className="font-semibold text-stone-950 dark:text-stone-50 truncate">
-                {breadcrumbLabel()}
-              </span>
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            {activeView === 'results' && activeAnalysis && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleStartNewInspection}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[13.5px] font-medium text-stone-700 dark:text-stone-200 hover:text-stone-950 dark:hover:text-white hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <PlusCircle className="w-4 h-4" />
-                  <span className="hidden sm:inline">New Vetting</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('advisory')}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] text-[#FBF9F5] transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Export Advisory</span>
-                </button>
-              </>
-            )}
-
-            {activeView !== 'inspector' && activeView !== 'results' && (
-              <button
-                type="button"
-                onClick={handleStartNewInspection}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] text-[#FBF9F5] transition-colors whitespace-nowrap shrink-0"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>New Vetting</span>
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* Workspace Viewport */}
-        <main className="flex-1 w-full max-w-[1180px] mx-auto px-5 sm:px-9 py-9">
+      {/* Workspace Viewport */}
+      <main className="flex-1 w-full max-w-[1120px] mx-auto px-5 sm:px-9 py-9">
           {activeView === 'inspector' && (
             <InspectorView
               selectedFile={selectedFile}
@@ -497,7 +428,16 @@ export default function App() {
             />
           )}
         </main>
-      </div>
+
+        {/* Institutional Attribution Footer */}
+        <footer className="w-full border-t border-stone-200/80 dark:border-stone-800/80 mt-auto no-print">
+          <div className="w-full max-w-[1120px] mx-auto px-5 sm:px-9 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[13px] text-stone-500 dark:text-stone-400">
+            <span className="font-medium text-stone-700 dark:text-stone-300">
+              Cosmetics &amp; Household Products Division
+            </span>
+            <span>Babagana, Shamsuddeen</span>
+          </div>
+        </footer>
 
       {/* Modals */}
       {selectedRegulation && (
