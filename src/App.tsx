@@ -344,7 +344,7 @@ export default function App() {
       : undefined;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F5F0] dark:bg-[#121210] text-stone-900 dark:text-stone-100">
+    <div className="min-h-screen flex flex-col bg-[var(--surface-page)] text-[var(--ink-primary)]">
       <TopHeader
         activeView={activeView}
         hasActiveAnalysis={Boolean(activeAnalysis)}
@@ -363,7 +363,7 @@ export default function App() {
       />
 
       {/* Workspace Viewport */}
-      <main className="flex-1 w-full max-w-[1120px] mx-auto px-5 sm:px-9 py-9">
+      <main className="flex-1 w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10">
           {activeView === 'inspector' && (
             <InspectorView
               selectedFile={selectedFile}
@@ -430,10 +430,10 @@ export default function App() {
         </main>
 
         {/* Institutional Attribution Footer */}
-        <footer className="w-full border-t border-stone-200/80 dark:border-stone-800/80 mt-auto no-print">
-          <div className="w-full max-w-[1120px] mx-auto px-5 sm:px-9 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[13px] text-stone-500 dark:text-stone-400">
-            <span className="font-medium text-stone-700 dark:text-stone-300">
-              Cosmetics &amp; Household Products Division
+        <footer className="w-full border-t border-[var(--border-subtle)] mt-auto no-print bg-[var(--surface-sheet)]/60">
+          <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 type-sm text-[var(--ink-muted)]">
+            <span className="font-medium text-[var(--ink-secondary)]">
+              NAFDAC · Cosmetics and Household Products Division
             </span>
             <span>Babagana, Shamsuddeen</span>
           </div>
@@ -473,14 +473,14 @@ export default function App() {
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-6 right-6 z-50 no-print flex items-center gap-3 px-4 py-3 rounded-xl bg-stone-950 dark:bg-stone-100 text-[#FBF9F5] dark:text-stone-950 text-[13.5px] font-medium shadow-lg"
+          className="fixed bottom-6 right-6 z-50 no-print flex items-center gap-3 px-4 py-3 rounded-lg bg-[var(--ink-primary)] text-[var(--surface-sheet)] type-sm font-medium shadow-lg"
         >
           <span>{toastMessage}</span>
           <button
             type="button"
             onClick={() => setToastMessage(null)}
             aria-label="Dismiss notification"
-            className="opacity-70 hover:opacity-100"
+            className="opacity-75 hover:opacity-100 transition-opacity duration-150"
           >
             <X className="w-4 h-4" />
           </button>

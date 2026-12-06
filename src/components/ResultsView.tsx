@@ -1,17 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Beaker,
   Check,
   CheckCircle2,
   ClipboardCheck,
-  ClipboardList,
   Copy,
   Edit2,
   Eye,
   EyeOff,
   FileText,
-  Lightbulb,
   Pin,
   PinOff,
   Plus,
@@ -126,26 +123,20 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showLabelPreview, setShowLabelPreview] = useState<boolean>(Boolean(resolvedArtworkUrl));
   const [artworkLoadFailed, setArtworkLoadFailed] = useState(false);
-  const [pinArtwork, setPinArtwork] = useState(true);
+  const [pinArtwork, setPinArtwork] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
-  // Severity filter state
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('All');
 
-  // Inline editable metadata state
   const [isEditingMeta, setIsEditingMeta] = useState(false);
   const [editProductName, setEditProductName] = useState(analysis.product_name);
   const [editBrandName, setEditBrandName] = useState(analysis.brand_name);
   const [editAddress, setEditAddress] = useState(analysis.manufacturer_address_detected);
   const [metaError, setMetaError] = useState<string | null>(null);
 
-  // Ingredient quick filter
   const [ingredientFilter, setIngredientFilter] = useState('');
-
-  // Corrections officer review checkboxes
   const [checkedCorrections, setCheckedCorrections] = useState<Set<number>>(() => new Set());
 
-  // Reset per-report UI state when switching to a different analysis
   useEffect(() => {
     setShowLabelPreview(Boolean(resolvedArtworkUrl));
     setArtworkLoadFailed(false);
@@ -160,7 +151,6 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setCheckedCorrections(new Set());
   }, [analysis.id, resolvedArtworkUrl]);
 
-  // Sync edit fields if analysis updates externally
   useEffect(() => {
     if (!isEditingMeta) {
       setEditProductName(analysis.product_name);
@@ -182,7 +172,6 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     [analysis.analysis_reasoning]
   );
 
-  // Severity breakdown counts
   const severityCounts = useMemo(() => {
     const counts: Record<IssueSeverity, number> = { Critical: 0, Major: 0, Minor: 0 };
     for (const issue of analysis.issues) {
@@ -191,7 +180,6 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     return counts;
   }, [analysis.issues]);
 
-  // Preserve original 1-based numbering even when filtering by severity
   const indexedIssues = useMemo(
     () => analysis.issues.map((issue, idx) => ({ issue, originalIndex: idx })),
     [analysis.issues]
@@ -202,14 +190,12 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     return indexedIssues.filter(({ issue }) => issue.severity === severityFilter);
   }, [indexedIssues, severityFilter]);
 
-  // Reset severity filter back to All if the selected severity now has 0 items
   useEffect(() => {
     if (severityFilter !== 'All' && severityCounts[severityFilter] === 0) {
       setSeverityFilter('All');
     }
   }, [severityFilter, severityCounts]);
 
-  // Always-visible flagged ingredients detection
   const flaggedIngredients = useMemo(() => {
     const flagged = new Set<string>();
     if (analysis.issues.length === 0 || analysis.ingredients_list.length === 0) return flagged;
@@ -266,7 +252,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const handleCopyChecklist = async () => {
     try {
       const lines = [
-        `Required Label Artwork Revisions — ${analysis.product_name}`,
+        `Required Label Artwork Revisions: ${analysis.product_name}`,
         `Reference: Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79 of 2021)`,
         '',
         ...analysis.suggested_corrections.map((item, idx) => `${idx + 1}. ${item}`),
@@ -318,32 +304,32 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   });
 
   const severityColor = (severity: IssueSeverity) => {
-    if (severity === 'Critical') return 'text-rose-700 dark:text-rose-400';
-    if (severity === 'Major') return 'text-amber-800 dark:text-amber-300';
-    return 'text-stone-700 dark:text-stone-300';
+    if (severity === 'Critical') return 'text-[var(--status-err-ink)]';
+    if (severity === 'Major') return 'text-[var(--status-warn-ink)]';
+    return 'text-[var(--ink-muted)]';
   };
 
   const severityTabs: Array<{ id: SeverityFilter; label: string; count: number; accent?: string }> = [
-    { id: 'All', label: 'All Findings', count: analysis.issues.length },
-    { id: 'Critical', label: 'Critical', count: severityCounts.Critical, accent: 'text-rose-700 dark:text-rose-400' },
-    { id: 'Major', label: 'Major', count: severityCounts.Major, accent: 'text-amber-800 dark:text-amber-300' },
-    { id: 'Minor', label: 'Minor', count: severityCounts.Minor, accent: 'text-stone-700 dark:text-stone-300' },
+    { id: 'All', label: 'All findings', count: analysis.issues.length },
+    { id: 'Critical', label: 'Critical', count: severityCounts.Critical, accent: 'text-[var(--status-err-ink)]' },
+    { id: 'Major', label: 'Major', count: severityCounts.Major, accent: 'text-[var(--status-warn-ink)]' },
+    { id: 'Minor', label: 'Minor', count: severityCounts.Minor, accent: 'text-[var(--ink-muted)]' },
   ];
 
   return (
     <div className="space-y-8">
-      {/* Vetting Verdict Header with Inline Editable Metadata */}
-      <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6 sm:p-9">
+      {/* Vetting Verdict Masthead & Accession Ledger */}
+      <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
         {isEditingMeta ? (
           <form onSubmit={handleSaveMeta} className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-200/90 dark:border-stone-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
               <div>
-                <p className="text-[13px] font-mono text-[#0B4533] dark:text-emerald-400 font-medium">
-                  Officer Accession Override
-                </p>
-                <h2 className="text-xl font-semibold text-stone-950 dark:text-stone-50 mt-0.5">
-                  Edit Product &amp; Manufacturer Details
+                <h2 className="text-[var(--ink-primary)]">
+                  Edit product and manufacturer details
                 </h2>
+                <p className="type-sm text-[var(--ink-muted)] mt-0.5">
+                  Update accession particulars recorded for this compliance report
+                </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -355,47 +341,47 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     setEditBrandName(analysis.brand_name);
                     setEditAddress(analysis.manufacturer_address_detected);
                   }}
-                  className="px-3.5 py-2 rounded-xl text-[13.5px] font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                  className="px-3.5 py-2 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-4 py-2 rounded-xl text-[13.5px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] text-[#FBF9F5] transition-colors disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 disabled:opacity-50"
                 >
-                  {isSaving ? 'Saving...' : 'Save Details'}
+                  {isSaving ? 'Saving...' : 'Save details'}
                 </button>
               </div>
             </div>
 
             {metaError && (
-              <p className="text-[14px] font-medium text-rose-700 dark:text-rose-400">{metaError}</p>
+              <p className="type-sm font-medium text-[var(--status-err-ink)]">{metaError}</p>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label
                   htmlFor="edit-product-name"
-                  className="block text-[13.5px] font-semibold text-stone-800 dark:text-stone-200 mb-1.5"
+                  className="block type-sm font-semibold text-[var(--ink-primary)] mb-1.5"
                 >
-                  Product Name
+                  Product name
                 </label>
                 <input
                   id="edit-product-name"
                   type="text"
                   value={editProductName}
                   onChange={(e) => setEditProductName(e.target.value)}
-                  className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FBF9F5] dark:bg-[#141311] px-3.5 py-2.5 text-[15px] text-stone-950 dark:text-stone-50 focus:outline-none focus:ring-2 focus:ring-[#0B4533] dark:focus:ring-emerald-400"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] px-3.5 py-2.5 type-body text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="edit-brand-name"
-                  className="block text-[13.5px] font-semibold text-stone-800 dark:text-stone-200 mb-1.5"
+                  className="block type-sm font-semibold text-[var(--ink-primary)] mb-1.5"
                 >
-                  Brand / Trademark
+                  Brand or trademark
                 </label>
                 <input
                   id="edit-brand-name"
@@ -403,16 +389,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   value={editBrandName}
                   onChange={(e) => setEditBrandName(e.target.value)}
                   placeholder="Optional brand or trademark name"
-                  className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FBF9F5] dark:bg-[#141311] px-3.5 py-2.5 text-[15px] text-stone-950 dark:text-stone-50 focus:outline-none focus:ring-2 focus:ring-[#0B4533] dark:focus:ring-emerald-400"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] px-3.5 py-2.5 type-body text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                 />
               </div>
 
               <div className="sm:col-span-2">
                 <label
                   htmlFor="edit-manufacturer-address"
-                  className="block text-[13.5px] font-semibold text-stone-800 dark:text-stone-200 mb-1.5"
+                  className="block type-sm font-semibold text-[var(--ink-primary)] mb-1.5"
                 >
-                  Manufacturer &amp; Location Address
+                  Manufacturer and location address
                 </label>
                 <input
                   id="edit-manufacturer-address"
@@ -420,7 +406,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   value={editAddress}
                   onChange={(e) => setEditAddress(e.target.value)}
                   placeholder="Full factory location address as declared on label"
-                  className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FBF9F5] dark:bg-[#141311] px-3.5 py-2.5 text-[15px] text-stone-950 dark:text-stone-50 focus:outline-none focus:ring-2 focus:ring-[#0B4533] dark:focus:ring-emerald-400"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] px-3.5 py-2.5 type-body text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                 />
               </div>
             </div>
@@ -428,34 +414,32 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         ) : (
           <>
             <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-              <div className="min-w-0 space-y-2.5">
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-stone-600 dark:text-stone-400 font-mono tabular-nums">
-                  <span>{analysis.file_name || 'Uploaded Artwork'}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Vetted {formattedDate}</span>
-                </div>
-                <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-stone-950 dark:text-stone-50 leading-tight">
+              <div className="min-w-0">
+                <h1 className="text-[var(--ink-primary)]">
                   {analysis.product_name}
                 </h1>
+                <p className="mt-2 type-sm tabular-nums text-[var(--ink-muted)]">
+                  {analysis.file_name || 'Submitted artwork'} · Vetted {formattedDate}
+                </p>
               </div>
 
-              <div className="flex flex-col items-start md:items-end gap-3 shrink-0">
+              <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
                 <div
-                  className={`inline-flex items-center gap-2.5 px-5 py-2.5 rounded-xl border text-[15px] font-semibold ${
+                  className={`inline-flex items-center gap-2 type-heading font-semibold ${
                     isCompliant
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-200'
-                      : 'bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-950/60 dark:border-rose-900 dark:text-rose-200'
+                      ? 'text-[var(--status-ok-ink)]'
+                      : 'text-[var(--status-err-ink)]'
                   }`}
                 >
                   {isCompliant ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                    <CheckCircle2 className="w-5 h-5 shrink-0" />
                   ) : (
-                    <XCircle className="w-5 h-5 text-rose-700 dark:text-rose-400 shrink-0" />
+                    <XCircle className="w-5 h-5 shrink-0" />
                   )}
                   <span>{analysis.compliance_status}</span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 text-[13.5px] font-mono tabular-nums text-stone-700 dark:text-stone-300">
+                <div className="flex flex-wrap items-center gap-2.5 type-sm tabular-nums text-[var(--ink-muted)]">
                   <span>
                     {analysis.issues.length} {analysis.issues.length === 1 ? 'finding' : 'findings'}
                   </span>
@@ -467,10 +451,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowLabelPreview((v) => !v)}
-                        className="inline-flex items-center gap-1.5 text-[#0B4533] dark:text-emerald-400 hover:underline font-sans font-semibold"
+                        className="inline-flex items-center gap-1.5 text-[var(--accent-ink)] hover:underline underline-offset-4 font-semibold"
                       >
                         {showLabelPreview ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        <span>{showLabelPreview ? 'Hide Artwork' : 'Show Artwork'}</span>
+                        <span>{showLabelPreview ? 'Hide artwork' : 'Show artwork'}</span>
                       </button>
                     </>
                   )}
@@ -478,22 +462,22 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               </div>
             </div>
 
-            {/* Structured Accession Metadata Strip */}
-            <div className="mt-6 pt-6 border-t border-stone-200/90 dark:border-stone-800 flex flex-col sm:flex-row sm:items-start justify-between gap-5">
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-[15px] flex-1">
+            {/* Structured Accession Ledger */}
+            <div className="mt-6 pt-5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-start justify-between gap-5">
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-6 flex-1">
                 <div>
-                  <dt className="text-[13px] font-medium text-stone-600 dark:text-stone-400">
-                    Brand / Trademark
+                  <dt className="type-sm font-medium text-[var(--ink-muted)]">
+                    Brand or trademark
                   </dt>
-                  <dd className="mt-1 font-medium text-stone-950 dark:text-stone-50">
+                  <dd className="mt-0.5 type-body font-medium text-[var(--ink-primary)]">
                     {analysis.brand_name || 'Not separately declared'}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[13px] font-medium text-stone-600 dark:text-stone-400">
-                    Manufacturer &amp; Location Address
+                  <dt className="type-sm font-medium text-[var(--ink-muted)]">
+                    Manufacturer and location address
                   </dt>
-                  <dd className="mt-1 font-medium text-stone-950 dark:text-stone-50 leading-relaxed">
+                  <dd className="mt-0.5 type-body font-medium text-[var(--ink-primary)]">
                     {analysis.manufacturer_address_detected || 'Not stated on label'}
                   </dd>
                 </div>
@@ -502,73 +486,72 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsEditingMeta(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300/90 dark:border-stone-700 text-[13px] font-semibold text-stone-700 dark:text-stone-200 hover:text-[#0B4533] dark:hover:text-emerald-300 hover:border-[#0B4533] dark:hover:border-emerald-400 transition-colors whitespace-nowrap shrink-0 self-start"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] type-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 self-start"
               >
                 <Edit2 className="w-3.5 h-3.5" />
-                <span>Edit Details</span>
+                <span>Edit details</span>
               </button>
             </div>
           </>
         )}
       </section>
 
-      {/* Main Two-Column Reading Layout */}
+      {/* Main Two-Column Inspection Desk */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Right Column First on Desktop (8 cols): Primary Compliance Directive & Findings + Corrections */}
+        {/* Primary Findings & Corrections Column (8 cols) */}
         <div className="lg:col-span-8 lg:order-2 space-y-8">
-          <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl overflow-hidden">
-            {/* Institutional Forest-Ink Directive Banner */}
-            <div className="p-6 sm:p-8 bg-[#0B4533] dark:bg-[#083024] border-b border-[#062C20] text-[#FBF9F5]">
+          <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+            {/* Sovereign Botanical Emerald Directive Banner */}
+            <div className="p-6 sm:p-8 bg-[#073D27] dark:bg-[#0B3324] border-b border-[#052B1B] text-white">
               <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                 <div className="flex items-center gap-3">
-                  <FileText className="w-5 h-5 text-emerald-200 shrink-0" />
-                  <h2 className="text-xl sm:text-[22px] font-semibold text-white tracking-tight">
-                    Compliance Directive &amp; Findings
+                  <h2 className="text-white">
+                    Compliance directive and findings
                   </h2>
                   {isSaving && (
-                    <span className="text-xs font-mono text-emerald-200/80">Saving...</span>
+                    <span className="type-sm text-emerald-200/85">Saving...</span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleCopyDirective}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-[13.5px] font-medium text-white transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/18 border border-white/20 type-sm font-medium text-white transition-colors duration-150 whitespace-nowrap"
                   >
                     {copiedDirective ? (
                       <Check className="w-4 h-4 text-emerald-300" />
                     ) : (
                       <Copy className="w-4 h-4" />
                     )}
-                    <span>{copiedDirective ? 'Copied' : 'Copy Directive'}</span>
+                    <span>{copiedDirective ? 'Copied' : 'Copy directive'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={onAddIssue}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FBF9F5] text-[#062C20] hover:bg-white text-[13.5px] font-semibold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-[#073D27] hover:bg-emerald-50 type-sm font-semibold transition-colors duration-150 whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Add Finding</span>
+                    <span>Add finding</span>
                   </button>
                 </div>
               </div>
 
-              <p className="text-[16.5px] text-emerald-50 leading-[1.82] max-w-[64ch]">
+              <p className="type-body text-emerald-50/95 max-w-[64ch]">
                 <RegulationLinkedText
                   text={directiveLead}
                   onSelectRegulation={onSelectRegulation}
-                  linkClassName="text-emerald-200 hover:text-white underline decoration-emerald-300/60 underline-offset-[3px] font-semibold cursor-pointer"
+                  linkClassName="text-emerald-200 hover:text-white underline decoration-emerald-300/60 underline-offset-[3px] font-semibold tabular-nums cursor-pointer"
                 />
               </p>
             </div>
 
-            {/* Interactive Severity Triage & Filter Strip */}
+            {/* Connected Underline Tab Bar for Severity Triage */}
             {analysis.issues.length > 0 && (
-              <div className="px-6 sm:px-8 py-3.5 bg-[#FBF9F5] dark:bg-[#161513] border-b border-stone-200/90 dark:border-stone-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="px-6 sm:px-8 bg-[var(--surface-subtle)]/55 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
                 <div
-                  className="inline-flex flex-wrap items-center gap-1.5"
-                  role="group"
+                  className="flex flex-wrap items-center gap-6"
+                  role="tablist"
                   aria-label="Filter findings by severity"
                 >
                   {severityTabs.map((tab) => {
@@ -578,20 +561,28 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       <button
                         key={tab.id}
                         type="button"
+                        role="tab"
+                        aria-selected={isActive}
                         disabled={isEmpty}
                         onClick={() => setSeverityFilter(tab.id)}
-                        className={`px-3 py-1.5 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums border ${
+                        className={`relative py-3.5 type-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums ${
                           isActive
-                            ? 'bg-white dark:bg-[#1B1A18] border-stone-300 dark:border-stone-600 text-stone-950 dark:text-stone-50 shadow-xs'
-                            : 'border-transparent text-stone-600 dark:text-stone-400 hover:text-stone-950 dark:hover:text-stone-100 hover:bg-stone-200/50 dark:hover:bg-stone-800/60'
-                        } disabled:opacity-40 disabled:pointer-events-none`}
+                            ? 'text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        } disabled:opacity-35 disabled:pointer-events-none`}
                       >
                         <span className={tab.accent && !isActive ? tab.accent : undefined}>
                           {tab.label}
                         </span>
-                        <span className="ml-1.5 font-mono text-[12px] text-stone-500 dark:text-stone-400">
-                          {tab.count}
+                        <span className="ml-1.5 text-[var(--ink-muted)] font-normal">
+                          ({tab.count})
                         </span>
+                        {isActive && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent-primary)] dark:bg-emerald-400"
+                          />
+                        )}
                       </button>
                     );
                   })}
@@ -601,7 +592,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setSeverityFilter('All')}
-                    className="text-[13px] font-semibold text-[#0B4533] dark:text-emerald-400 hover:underline whitespace-nowrap"
+                    className="type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap py-2"
                   >
                     Show all findings
                   </button>
@@ -609,10 +600,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               </div>
             )}
 
-            {/* Unified Numbered Findings List */}
+            {/* Numbered Statutory Findings List */}
             <div className="p-6 sm:p-8">
               {visibleIssues.length > 0 ? (
-                <div className="divide-y divide-stone-200/90 dark:divide-stone-800">
+                <div className="divide-y divide-[var(--border-subtle)]">
                   {visibleIssues.map(({ issue, originalIndex }) => {
                     const isHighlighted =
                       hoveredIngredient.length > 0 &&
@@ -624,31 +615,31 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         key={issue.id}
                         onMouseEnter={() => setHoveredIssueText(issue.description.toLowerCase())}
                         onMouseLeave={() => setHoveredIssueText('')}
-                        className={`py-5 first:pt-1 last:pb-1 transition-colors rounded-xl ${
-                          isHighlighted ? 'bg-amber-50/80 dark:bg-amber-950/30 px-4 -mx-4' : ''
+                        className={`py-5 first:pt-0 last:pb-0 transition-colors duration-150 rounded-lg ${
+                          isHighlighted ? 'bg-[var(--status-warn-bg)] px-4 -mx-4' : ''
                         }`}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                          <div className="space-y-2.5 min-w-0 flex-1 max-w-[64ch]">
-                            <div className="flex flex-wrap items-center gap-2.5 text-[13.5px] font-mono tabular-nums">
-                              <span className="font-editorial text-base font-semibold text-stone-500 dark:text-stone-400">
-                                {String(originalIndex + 1).padStart(2, '0')}.
+                          <div className="space-y-2 min-w-0 flex-1 max-w-[64ch]">
+                            <div className="flex flex-wrap items-center gap-2 type-sm tabular-nums">
+                              <span className="font-semibold text-[var(--ink-muted)]">
+                                {originalIndex + 1}.
                               </span>
-                              <span className={`font-sans font-semibold ${severityColor(issue.severity)}`}>
+                              <span className={`font-semibold ${severityColor(issue.severity)}`}>
                                 {issue.severity}
                               </span>
-                              <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">
+                              <span aria-hidden="true" className="text-[var(--border-strong)]">
                                 ·
                               </span>
                               <button
                                 type="button"
                                 onClick={() => onSelectRegulation(issue.regulation_cited)}
-                                className="text-[#0B4533] dark:text-emerald-300 hover:underline font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400 rounded-sm"
+                                className="text-[var(--accent-ink)] hover:underline underline-offset-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
                               >
                                 {issue.regulation_cited}
                               </button>
                             </div>
-                            <p className="text-[16.5px] text-stone-900 dark:text-stone-100 leading-[1.82]">
+                            <p className="type-body text-[var(--ink-primary)]">
                               <RegulationLinkedText
                                 text={issue.description}
                                 onSelectRegulation={onSelectRegulation}
@@ -656,23 +647,23 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0 pt-1">
+                          <div className="flex items-center gap-1 shrink-0 pt-0.5">
                             {isConfirmingDelete ? (
-                              <div className="flex items-center gap-2 text-xs">
+                              <div className="flex items-center gap-2 type-sm">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     onDeleteIssue(issue.id);
                                     setConfirmDeleteId(null);
                                   }}
-                                  className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold whitespace-nowrap"
+                                  className="px-3 py-1 rounded-lg bg-[var(--status-err-ink)] text-white font-semibold whitespace-nowrap"
                                 >
                                   Remove
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 whitespace-nowrap"
+                                  className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] whitespace-nowrap"
                                 >
                                   Cancel
                                 </button>
@@ -683,7 +674,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                   type="button"
                                   onClick={() => onEditIssue(issue)}
                                   aria-label="Edit finding"
-                                  className="p-2 rounded-lg text-stone-500 hover:text-[#0B4533] dark:text-stone-400 dark:hover:text-emerald-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                                  className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
                                 >
                                   <Edit2 className="w-4 h-4" />
                                 </button>
@@ -691,7 +682,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                   type="button"
                                   onClick={() => setConfirmDeleteId(issue.id)}
                                   aria-label="Remove finding"
-                                  className="p-2 rounded-lg text-stone-500 hover:text-rose-700 dark:text-stone-400 dark:hover:text-rose-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                                  className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--status-err-ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -704,84 +695,80 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   })}
                 </div>
               ) : (
-                <div className="py-10 text-center rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-[#FBF9F5] dark:bg-[#141311]">
-                  <CheckCircle2 className="w-8 h-8 text-[#0B4533] dark:text-emerald-400 mx-auto mb-3" />
-                  <p className="text-base font-semibold text-stone-900 dark:text-stone-100">
+                <div className="py-10 text-center">
+                  <CheckCircle2 className="w-8 h-8 text-[var(--status-ok-ink)] mx-auto mb-3" />
+                  <h3 className="text-[var(--ink-primary)]">
                     No regulatory deficiencies recorded
-                  </p>
-                  <p className="text-[14.5px] text-stone-700 dark:text-stone-300 mt-1.5 max-w-md mx-auto leading-relaxed">
-                    All vetted NAFDAC labelling particulars passed review. Use “Add Finding” to append an officer note
-                    if required.
+                  </h3>
+                  <p className="type-body text-[var(--ink-secondary)] mt-1 max-w-md mx-auto">
+                    All vetted NAFDAC labelling particulars passed review. Use Add finding above to append an officer note if required.
                   </p>
                 </div>
               )}
             </div>
           </section>
 
-          {/* Actionable Recommended Artwork Corrections Checklist */}
+          {/* Actionable Recommended Artwork Revisions Checklist */}
           {analysis.suggested_corrections.length > 0 && (
-            <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6 sm:p-8">
-              <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+            <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
+              <div className="flex flex-wrap items-start justify-between gap-4 pb-5 mb-5 border-b border-[var(--border-subtle)]">
                 <div>
-                  <div className="flex items-center gap-2.5">
-                    <Lightbulb className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0" />
-                    <h2 className="text-xl font-semibold text-stone-950 dark:text-stone-50 tracking-tight">
-                      Recommended Artwork Corrections
-                    </h2>
-                  </div>
-                  <p className="mt-1 text-[13.5px] text-stone-600 dark:text-stone-400 tabular-nums">
+                  <h2 className="text-[var(--ink-primary)]">
+                    Recommended artwork revisions
+                  </h2>
+                  <p className="mt-1 type-sm text-[var(--ink-muted)] tabular-nums">
                     {checkedCorrections.size > 0
-                      ? `${checkedCorrections.size} of ${analysis.suggested_corrections.length} items verified by officer`
-                      : 'Check off items as you verify revisions or copy the checklist for the applicant.'}
+                      ? `${checkedCorrections.size} of ${analysis.suggested_corrections.length} revisions verified by officer`
+                      : 'Mark items as verified during re-submission review or copy the checklist for the applicant.'}
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={handleCopyChecklist}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FBF9F5] dark:bg-[#141311] text-[13.5px] font-semibold text-stone-800 dark:text-stone-200 hover:border-[#0B4533] dark:hover:border-emerald-400 hover:text-[#0B4533] dark:hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-page)] type-sm font-semibold text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0"
                 >
                   {copiedChecklist ? (
-                    <Check className="w-4 h-4 text-[#0B4533] dark:text-emerald-400" />
+                    <Check className="w-4 h-4 text-[var(--accent-ink)]" />
                   ) : (
                     <ClipboardCheck className="w-4 h-4" />
                   )}
-                  <span>{copiedChecklist ? 'Checklist Copied' : 'Copy Applicant Checklist'}</span>
+                  <span>{copiedChecklist ? 'Checklist copied' : 'Copy applicant checklist'}</span>
                 </button>
               </div>
 
-              <ol className="divide-y divide-stone-200/80 dark:divide-stone-800">
+              <ol className="divide-y divide-[var(--border-subtle)]">
                 {analysis.suggested_corrections.map((correction, index) => {
                   const isChecked = checkedCorrections.has(index);
                   return (
                     <li
                       key={index}
-                      className="py-4 first:pt-0 last:pb-0 flex items-start gap-3.5 text-[16px] leading-[1.8] max-w-[64ch]"
+                      className="py-4 first:pt-0 last:pb-0 flex items-start gap-3.5 type-body max-w-[64ch]"
                     >
                       <button
                         type="button"
                         role="checkbox"
                         aria-checked={isChecked}
-                        aria-label={`Mark correction ${index + 1} as verified`}
+                        aria-label={`Mark revision ${index + 1} as verified`}
                         onClick={() => toggleCorrectionCheck(index)}
-                        className={`mt-1 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400 ${
+                        className={`mt-1 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                           isChecked
-                            ? 'bg-[#0B4533] border-[#0B4533] text-white dark:bg-emerald-500 dark:border-emerald-500 dark:text-stone-950'
-                            : 'border-stone-400 dark:border-stone-600 bg-white dark:bg-[#141311] hover:border-[#0B4533] dark:hover:border-emerald-400'
+                            ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
+                            : 'border-[var(--border-strong)] bg-[var(--surface-sheet)] hover:border-[var(--accent-primary)]'
                         }`}
                       >
                         {isChecked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                       </button>
 
                       <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <span className="font-editorial text-base font-semibold tabular-nums text-[#0B4533] dark:text-emerald-400 shrink-0">
-                          {String(index + 1).padStart(2, '0')}.
+                        <span className="tabular-nums font-semibold text-[var(--accent-ink)] shrink-0">
+                          {index + 1}.
                         </span>
                         <span
                           className={
                             isChecked
-                              ? 'text-stone-500 dark:text-stone-400 line-through decoration-stone-400/70'
-                              : 'text-stone-900 dark:text-stone-100'
+                              ? 'text-[var(--ink-muted)] line-through'
+                              : 'text-[var(--ink-primary)]'
                           }
                         >
                           <RegulationLinkedText
@@ -798,28 +785,28 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           )}
         </div>
 
-        {/* Left Column (4 cols): Sticky Artwork Frame, Audit Reasoning & Ingredients */}
+        {/* Left Inspection Rail (4 cols): Artwork Proof, Reasoning & Ingredients */}
         <div className="lg:col-span-4 lg:order-1 space-y-6">
           {showLabelPreview && hasDisplayableArtwork && resolvedArtworkUrl && (
             <section
-              className={`bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-5 transition-shadow ${
-                pinArtwork ? 'lg:sticky lg:top-24 z-10 shadow-sm' : ''
+              className={`bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-5 ${
+                pinArtwork ? 'lg:sticky lg:top-[76px] z-20 shadow-md' : ''
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-3.5">
-                <h2 className="text-base font-semibold text-stone-950 dark:text-stone-50">
-                  Submitted Label Artwork
+                <h2 className="text-[var(--ink-primary)]">
+                  Submitted artwork
                 </h2>
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setPinArtwork((v) => !v)}
                     aria-pressed={pinArtwork}
-                    title={pinArtwork ? 'Unpin artwork from scrolling' : 'Pin artwork while scrolling'}
-                    className={`hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] font-medium transition-colors ${
+                    title={pinArtwork ? 'Unpin artwork while scrolling' : 'Pin artwork while scrolling'}
+                    className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-md type-sm font-medium transition-colors duration-150 ${
                       pinArtwork
-                        ? 'bg-[#0B4533]/10 dark:bg-emerald-500/15 text-[#0B4533] dark:text-emerald-300'
-                        : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
+                        ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)]'
+                        : 'text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)]'
                     }`}
                   >
                     {pinArtwork ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
@@ -828,8 +815,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setLightboxOpen(true)}
-                    title="Inspect full-size artwork with zoom & rotate"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] text-[#FBF9F5] transition-colors whitespace-nowrap"
+                    title="Inspect full-size artwork with zoom and rotate"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                     <span>Zoom</span>
@@ -841,14 +828,14 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setLightboxOpen(true)}
-                  className="w-full rounded-xl border border-stone-200 dark:border-stone-800 p-6 text-center bg-[#FBF9F5] dark:bg-[#141311] hover:border-[#0B4533] dark:hover:border-emerald-400 transition-colors"
+                  className="w-full rounded-lg bg-[var(--surface-subtle)] p-6 text-center hover:bg-[var(--accent-tint)]/60 transition-colors duration-150"
                 >
-                  <FileText className="w-8 h-8 text-[#0B4533] dark:text-emerald-400 mx-auto mb-2" />
-                  <p className="text-[13.5px] font-mono text-stone-800 dark:text-stone-200 truncate">
+                  <FileText className="w-8 h-8 text-[var(--accent-ink)] mx-auto mb-2" />
+                  <p className="type-sm font-medium text-[var(--ink-primary)] truncate">
                     {analysis.file_name}
                   </p>
-                  <p className="text-[12.5px] font-semibold text-[#0B4533] dark:text-emerald-400 mt-1.5">
-                    Open full PDF viewer
+                  <p className="type-sm font-semibold text-[var(--accent-ink)] mt-1">
+                    Open full PDF proof
                   </p>
                 </button>
               ) : (
@@ -856,16 +843,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   type="button"
                   onClick={() => setLightboxOpen(true)}
                   aria-label="Open full-size zoomable label artwork"
-                  className="group relative block w-full p-3 rounded-xl bg-[#F1EDE5] dark:bg-[#141311] border border-stone-200/80 dark:border-stone-800 hover:border-[#0B4533] dark:hover:border-emerald-400 transition-colors cursor-zoom-in overflow-hidden"
+                  className="group relative block w-full p-3 rounded-lg bg-[var(--surface-canvas)] cursor-zoom-in overflow-hidden"
                 >
                   <img
                     src={resolvedArtworkUrl}
                     alt={`Uploaded label for ${analysis.product_name}`}
                     referrerPolicy="no-referrer"
                     onError={() => setArtworkLoadFailed(true)}
-                    className="w-full max-h-72 object-contain rounded-lg"
+                    className="w-full max-h-72 object-contain rounded"
                   />
-                  <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-950/80 text-white text-[12px] font-medium opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity">
+                  <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1612]/85 text-white type-sm font-medium opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150">
                     <ZoomIn className="w-3.5 h-3.5" />
                     <span>Click to zoom</span>
                   </span>
@@ -876,93 +863,72 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
           {/* Structured Audit Reasoning Summary */}
           {reasoningSections.length > 0 && (
-            <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6">
-              <div className="flex items-center gap-2.5 mb-4">
-                <ClipboardList className="w-[18px] h-[18px] text-[#0B4533] dark:text-emerald-400 shrink-0" />
-                <h2 className="text-lg font-semibold text-stone-950 dark:text-stone-50 tracking-tight">
-                  Audit Reasoning Summary
-                </h2>
-              </div>
-              <ol className="divide-y divide-stone-200/90 dark:divide-stone-800">
+            <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6">
+              <h2 className="text-[var(--ink-primary)] pb-3.5 border-b border-[var(--border-subtle)]">
+                Audit reasoning
+              </h2>
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {reasoningSections.map((item, idx) => (
-                  <li key={idx} className="py-4 first:pt-1 last:pb-1">
-                    {item.label ? (
-                      <>
-                        <p className="text-[15px] font-semibold text-stone-950 dark:text-stone-50 mb-1.5">
-                          {item.label}
-                        </p>
-                        <p className="text-[15.5px] text-stone-800 dark:text-stone-200 leading-[1.8] max-w-[60ch]">
-                          <RegulationLinkedText
-                            text={item.body}
-                            onSelectRegulation={onSelectRegulation}
-                          />
-                        </p>
-                      </>
-                    ) : (
-                      <div className="flex items-start gap-2.5">
-                        <span className="font-editorial text-[15px] font-semibold tabular-nums text-[#0B4533] dark:text-emerald-400 shrink-0">
-                          {String(idx + 1).padStart(2, '0')}.
-                        </span>
-                        <p className="text-[15.5px] text-stone-800 dark:text-stone-200 leading-[1.8] max-w-[60ch]">
-                          <RegulationLinkedText
-                            text={item.body}
-                            onSelectRegulation={onSelectRegulation}
-                          />
-                        </p>
-                      </div>
+                  <div key={idx} className="py-4 last:pb-0">
+                    {item.label && (
+                      <h3 className="text-[var(--ink-primary)] mb-1">
+                        {item.label}
+                      </h3>
                     )}
-                  </li>
+                    <p className="type-body text-[var(--ink-secondary)] max-w-[60ch]">
+                      <RegulationLinkedText
+                        text={item.body}
+                        onSelectRegulation={onSelectRegulation}
+                      />
+                    </p>
+                  </div>
                 ))}
-              </ol>
+              </div>
             </section>
           )}
 
           {/* Declared & Flagged Ingredients Panel */}
-          <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2.5">
-                <Beaker className="w-[18px] h-[18px] text-[#0B4533] dark:text-emerald-400 shrink-0" />
-                <h2 className="text-lg font-semibold text-stone-950 dark:text-stone-50 tracking-tight">
-                  Declared Ingredients
-                </h2>
-              </div>
-              <div className="flex items-center gap-2 text-[13px] font-mono tabular-nums text-stone-600 dark:text-stone-400">
+          <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6">
+            <div className="flex items-baseline justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+              <h2 className="text-[var(--ink-primary)]">
+                Declared ingredients
+              </h2>
+              <div className="flex items-center gap-2 type-sm tabular-nums text-[var(--ink-muted)]">
                 {flaggedIngredients.size > 0 && (
                   <>
-                    <span className="text-amber-800 dark:text-amber-300 font-semibold">
+                    <span className="text-[var(--status-warn-ink)] font-semibold">
                       {flaggedIngredients.size} flagged
                     </span>
                     <span aria-hidden="true">·</span>
                   </>
                 )}
-                <span>{analysis.ingredients_list.length}</span>
+                <span>{analysis.ingredients_list.length} total</span>
               </div>
             </div>
 
             {analysis.ingredients_list.length > 0 ? (
-              <>
-                <p className="text-[14px] text-stone-700 dark:text-stone-300 mb-3.5 leading-relaxed">
-                  Select any ingredient to inspect its cosmetic function and safety notes.
+              <div className="pt-3.5">
+                <p className="type-sm text-[var(--ink-muted)] mb-3.5">
+                  Select any ingredient to inspect its cosmetic function and regulatory safety notes.
                 </p>
 
-                {/* Quick Ingredient Filter for Longer Formulas */}
                 {analysis.ingredients_list.length >= 10 && (
                   <div className="relative mb-3.5">
-                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={ingredientFilter}
                       onChange={(e) => setIngredientFilter(e.target.value)}
                       placeholder="Filter ingredients..."
                       aria-label="Filter declared ingredients"
-                      className="w-full pl-8 pr-8 py-2 text-[13.5px] rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FBF9F5] dark:bg-[#141311] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#0B4533] dark:focus:ring-emerald-400"
+                      className="w-full pl-9 pr-8 py-2 type-sm rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
                     />
                     {ingredientFilter && (
                       <button
                         type="button"
                         onClick={() => setIngredientFilter('')}
                         aria-label="Clear ingredient filter"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -971,7 +937,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 )}
 
                 {filteredIngredients.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
                     {filteredIngredients.map((ing) => {
                       const ingLower = ing.toLowerCase();
                       const isFlagged = flaggedIngredients.has(ingLower);
@@ -987,53 +953,51 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           onClick={() => onSelectIngredient(ing)}
                           title={
                             isFlagged
-                              ? `${ing} — referenced in a compliance finding. Click to inspect.`
-                              : `Click to inspect ${ing}`
+                              ? `${ing}: referenced in a compliance finding. Select to inspect.`
+                              : `Inspect ${ing}`
                           }
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-mono rounded-lg border transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400 ${
-                            isHoverMatched
-                              ? 'bg-amber-200/90 border-amber-500 text-amber-950 dark:bg-amber-800/60 dark:border-amber-400 dark:text-amber-50'
-                              : isFlagged
-                              ? 'bg-amber-50 border-amber-400/90 text-amber-950 dark:bg-amber-950/40 dark:border-amber-500/70 dark:text-amber-200'
-                              : 'bg-[#FBF9F5] border-stone-200 text-stone-900 hover:border-[#0B4533] hover:text-[#0B4533] dark:bg-[#141311] dark:border-stone-700 dark:text-stone-100 dark:hover:border-emerald-400 dark:hover:text-emerald-300'
+                          className={`w-full py-2 px-2 -mx-2 rounded-md flex items-center justify-between gap-2 type-sm transition-colors duration-150 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                            isHoverMatched || isFlagged
+                              ? 'bg-[var(--status-warn-bg)] text-[var(--status-warn-ink)] font-semibold'
+                              : 'text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--accent-ink)] font-medium'
                           }`}
                         >
+                          <span className="truncate">{ing}</span>
                           {isFlagged && (
                             <AlertTriangle
-                              className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0"
+                              className="w-3.5 h-3.5 text-[var(--status-warn-ink)] shrink-0"
                               aria-hidden="true"
                             />
                           )}
-                          <span>{ing}</span>
                           {isFlagged && <span className="sr-only">(flagged in findings)</span>}
                         </button>
                       );
                     })}
                   </div>
                 ) : (
-                  <p className="text-[13.5px] text-stone-600 dark:text-stone-400">
+                  <p className="type-sm text-[var(--ink-muted)]">
                     No declared ingredients match “{ingredientFilter}”.
                   </p>
                 )}
-              </>
+              </div>
             ) : (
-              <p className="text-[14.5px] text-stone-700 dark:text-stone-300">
+              <p className="pt-3.5 type-body text-[var(--ink-secondary)]">
                 No ingredient declaration was detected on this label.
               </p>
             )}
 
             {analysis.key_ingredient_uses.length > 0 && (
-              <div className="mt-6 pt-5 border-t border-stone-200/90 dark:border-stone-800">
-                <h3 className="text-[14.5px] font-semibold text-stone-950 dark:text-stone-50 mb-3.5">
-                  Key Functional Ingredients
+              <div className="mt-6 pt-5 border-t border-[var(--border-subtle)]">
+                <h3 className="text-[var(--ink-primary)] mb-3">
+                  Key functional ingredients
                 </h3>
-                <dl className="space-y-3.5">
+                <dl className="space-y-3">
                   {analysis.key_ingredient_uses.map((item) => (
                     <div key={item.ingredient}>
-                      <dt className="text-[13.5px] font-mono font-semibold text-[#0B4533] dark:text-emerald-400">
+                      <dt className="type-sm font-semibold text-[var(--accent-ink)]">
                         {item.ingredient}
                       </dt>
-                      <dd className="text-[15px] text-stone-800 dark:text-stone-200 leading-[1.75] max-w-[60ch] mt-1">
+                      <dd className="type-body text-[var(--ink-secondary)] max-w-[60ch] mt-0.5">
                         {item.uses}
                       </dd>
                     </div>

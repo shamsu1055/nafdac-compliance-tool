@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Download, Menu, Moon, PlusCircle, ShieldCheck, Sun, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download, Menu, Moon, Plus, ShieldCheck, Sun, X } from 'lucide-react';
 
 export type AppView = 'inspector' | 'results' | 'advisory' | 'history' | 'regulations';
 
@@ -26,15 +26,25 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 }) => {
   const [logoError, setLogoError] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const navItems: Array<{
     id: AppView;
     label: string;
     count?: number;
   }> = [
-    { id: 'inspector', label: 'Label Vetting' },
-    { id: 'history', label: 'Vetting Archive', count: historyCount },
-    { id: 'regulations', label: 'Regulations Gazette' },
+    { id: 'inspector', label: 'Label vetting' },
+    { id: 'history', label: 'Vetting archive', count: historyCount },
+    { id: 'regulations', label: 'Regulations gazette' },
   ];
 
   const isNavActive = (id: AppView) => {
@@ -55,13 +65,19 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   const showResultsActions = activeView === 'results' && hasActiveAnalysis;
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-[#FBF9F5]/95 dark:bg-[#171614]/95 backdrop-blur-sm border-b border-stone-200/90 dark:border-stone-800 no-print">
-      <div className="w-full max-w-[1120px] mx-auto px-5 sm:px-9 h-[72px] flex items-center justify-between gap-6">
-        {/* Zone 1: Institutional Brand Lockup */}
+    <header
+      className={`sticky top-0 z-30 w-full no-print transition-colors duration-200 ease-[var(--ease-snappy)] ${
+        isScrolled || mobileMenuOpen
+          ? 'bg-[var(--surface-sheet)]/95 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-2xs'
+          : 'bg-[var(--surface-page)] border-b border-[var(--border-subtle)]/75'
+      }`}
+    >
+      <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 h-[68px] flex items-center justify-between gap-6">
+        {/* Brand Masthead Lockup */}
         <button
           type="button"
           onClick={() => handleNavClick('inspector')}
-          className="flex items-center gap-3 text-left shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400"
+          className="flex items-center gap-3 text-left shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         >
           {!logoError ? (
             <img
@@ -72,16 +88,16 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               className="w-9 h-9 object-contain shrink-0"
             />
           ) : (
-            <div className="w-9 h-9 rounded-lg bg-[#0B4533] text-white flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
           )}
-          <span className="font-editorial font-semibold text-[16.5px] tracking-tight text-stone-950 dark:text-stone-50 whitespace-nowrap shrink-0">
-            CHP AI VETTER
+          <span className="text-[length:var(--text-brand)] font-bold tracking-[-0.025em] text-[var(--ink-primary)] whitespace-nowrap shrink-0">
+            NAFDAC <span className="text-[var(--accent-ink)] font-semibold">· CHP Vetter</span>
           </span>
         </button>
 
-        {/* Zone 2: Primary Editorial Navigation */}
+        {/* Single-Line Desktop Navigation */}
         <nav
           aria-label="Main navigation"
           className="hidden md:flex items-center gap-8 h-full"
@@ -94,28 +110,28 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative h-full inline-flex items-center gap-2 text-[14.5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400 rounded-sm ${
+                className={`relative h-full inline-flex items-center gap-1.5 type-sm transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-sm ${
                   active
-                    ? 'font-semibold text-[#0B4533] dark:text-emerald-300'
-                    : 'font-medium text-stone-600 hover:text-stone-950 dark:text-stone-400 dark:hover:text-stone-100'
+                    ? 'font-semibold text-[var(--accent-ink)]'
+                    : 'font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 <span>{item.label}</span>
                 {typeof item.count === 'number' && item.count > 0 && (
                   <span
-                    className={`font-mono text-[12px] tabular-nums ${
+                    className={`tabular-nums ${
                       active
-                        ? 'text-[#0B4533]/80 dark:text-emerald-300/80'
-                        : 'text-stone-400 dark:text-stone-500'
+                        ? 'text-[var(--accent-ink)] font-semibold'
+                        : 'text-[var(--ink-muted)]'
                     }`}
                   >
-                    {item.count}
+                    ({item.count})
                   </span>
                 )}
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#0B4533] dark:bg-emerald-400"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent-primary)] dark:bg-emerald-400"
                   />
                 )}
               </button>
@@ -123,58 +139,43 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Theme Control, Contextual Actions & Mobile Menu */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          {showResultsActions ? (
+        {/* Contextual Actions & Quiet Theme Switch */}
+        <div className="flex items-center gap-2 shrink-0">
+          {showResultsActions && (
             <>
               <button
                 type="button"
                 onClick={onStartNewInspection}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13.5px] font-medium text-stone-700 dark:text-stone-200 hover:text-stone-950 dark:hover:text-white hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 whitespace-nowrap shrink-0"
               >
-                <PlusCircle className="w-4 h-4" />
-                <span>New Vetting</span>
+                <Plus className="w-4 h-4" />
+                <span>New vetting</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenAdvisory}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13.5px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] text-[#FBF9F5] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
                 <Download className="w-4 h-4" />
-                <span className="hidden sm:inline">Export Advisory</span>
+                <span className="hidden sm:inline">Export advisory</span>
                 <span className="sm:hidden">Export</span>
               </button>
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                aria-label={isDark ? 'Switch to Light Paper Theme' : 'Switch to Dark Slate Theme'}
-                title={isDark ? 'Light Paper Theme' : 'Dark Slate Theme'}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400"
-              >
-                {isDark ? (
-                  <Sun className="w-[18px] h-[18px] text-amber-400" />
-                ) : (
-                  <Moon className="w-[18px] h-[18px] text-stone-600" />
-                )}
-              </button>
             </>
-          ) : (
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={isDark ? 'Switch to Light Paper Theme' : 'Switch to Dark Slate Theme'}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13.5px] font-medium text-stone-700 dark:text-stone-200 border border-stone-200/90 dark:border-stone-800 hover:bg-stone-200/50 dark:hover:bg-stone-800/80 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400"
-            >
-              {isDark ? (
-                <Sun className="w-4 h-4 text-amber-400 shrink-0" />
-              ) : (
-                <Moon className="w-4 h-4 text-stone-600 shrink-0" />
-              )}
-              <span className="hidden sm:inline">
-                {isDark ? 'Light Paper Theme' : 'Dark Slate Theme'}
-              </span>
-            </button>
           )}
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          >
+            {isDark ? (
+              <Sun className="w-[18px] h-[18px] text-amber-400" />
+            ) : (
+              <Moon className="w-[18px] h-[18px]" />
+            )}
+          </button>
 
           {/* Mobile Navigation Toggle */}
           <button
@@ -182,19 +183,19 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-expanded={mobileMenuOpen}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400"
+            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Header Dropdown Panel (no side drawer) */}
+      {/* Mobile Dropdown Navigation */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#171614]">
+        <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--surface-sheet)]">
           <nav
             aria-label="Mobile navigation"
-            className="max-w-[1120px] mx-auto px-5 py-3 flex flex-col gap-1"
+            className="max-w-[1200px] mx-auto px-5 py-3 flex flex-col gap-1"
           >
             {navItems.map((item) => {
               const active = isNavActive(item.id);
@@ -204,19 +205,15 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   type="button"
                   onClick={() => handleNavClick(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-[15px] transition-colors text-left ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg type-body transition-colors duration-150 text-left ${
                     active
-                      ? 'bg-[#0B4533] text-[#FBF9F5] dark:bg-emerald-900/50 dark:text-emerald-100 font-semibold'
-                      : 'text-stone-700 hover:bg-stone-200/60 dark:text-stone-300 dark:hover:bg-stone-800/70 font-medium'
+                      ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold'
+                      : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] font-medium'
                   }`}
                 >
                   <span>{item.label}</span>
                   {typeof item.count === 'number' && item.count > 0 && (
-                    <span
-                      className={`font-mono text-xs tabular-nums ${
-                        active ? 'text-emerald-200' : 'text-stone-500 dark:text-stone-400'
-                      }`}
-                    >
+                    <span className="type-sm tabular-nums text-[var(--ink-muted)]">
                       {item.count}
                     </span>
                   )}
@@ -231,10 +228,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   setMobileMenuOpen(false);
                   onStartNewInspection();
                 }}
-                className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-[15px] font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition-colors text-left"
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-lg type-body font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 text-left"
               >
-                <PlusCircle className="w-4 h-4" />
-                <span>New Vetting</span>
+                <Plus className="w-4 h-4" />
+                <span>New vetting</span>
               </button>
             )}
           </nav>

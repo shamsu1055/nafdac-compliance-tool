@@ -37,17 +37,17 @@ interface RegulationsLibraryViewProps {
   onNotify?: (message: string) => void;
 }
 
-type SectionFilter = 'All' | 'Regulations 1–22' | 'Schedules' | 'Bookmarked';
+type SectionFilter = 'All' | 'Regulations' | 'Schedules' | 'Bookmarked';
 type TextScale = 'standard' | 'large';
 
 const QUICK_TOPICS = [
   'Ingredients',
-  'Expiry Date',
-  'Batch Number',
+  'Expiry date',
+  'Batch number',
   'Origin',
-  'Small Container',
+  'Small container',
   'Claims',
-  'Hair Dyes',
+  'Hair dyes',
   'Soap',
   'Penalties',
 ] as const;
@@ -88,8 +88,8 @@ const HighlightedText: React.FC<HighlightedTextProps> = ({
             data-gazette-match={globalIndex}
             className={
               isCurrent
-                ? 'bg-amber-400 dark:bg-amber-300 text-stone-950 rounded-[3px] px-0.5 font-semibold ring-2 ring-amber-700/60 dark:ring-amber-200/90 transition-colors'
-                : 'bg-amber-200/85 dark:bg-amber-400/25 text-stone-950 dark:text-amber-100 rounded-[3px] px-0.5 font-medium transition-colors'
+                ? 'bg-amber-300 dark:bg-amber-300 text-[#0B1612] rounded-[3px] px-0.5 font-semibold ring-2 ring-amber-700/50 transition-colors duration-150'
+                : 'bg-amber-200/80 dark:bg-amber-400/25 text-[#0B1612] dark:text-amber-100 rounded-[3px] px-0.5 font-medium transition-colors duration-150'
             }
           >
             {segment.text}
@@ -150,14 +150,12 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
   );
   const isSearching = searchTerms.length > 0;
 
-  // Group all verbatim records into chapters
   const allChapters = useMemo(() => groupRegulationsIntoChapters(regulations), [regulations]);
 
-  // Filter chapters & provisions according to active group, bookmarks, and search query
   const filteredChapters = useMemo(() => {
     return allChapters
       .map((chapter) => {
-        if (sectionGroup === 'Regulations 1–22' && chapter.group !== 'Regulations') {
+        if (sectionGroup === 'Regulations' && chapter.group !== 'Regulations') {
           return null;
         }
         if (sectionGroup === 'Schedules' && chapter.group !== 'Schedules') {
@@ -187,7 +185,6 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
     [filteredChapters]
   );
 
-  // Purely precompute exact highlight match offsets in render order (StrictMode-safe)
   const matchLayout = useMemo(() => {
     const chapterMeta = new Map<
       string,
@@ -214,13 +211,13 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
     for (const chapter of filteredChapters) {
       const isExpanded = isSearching || !collapsedChapterIds.has(chapter.id);
-      const codeOffset = runningOffset;
-      const codeCount = countTextMatches(chapter.code, highlightRegex);
-      runningOffset += codeCount;
-
       const titleOffset = runningOffset;
       const titleCount = countTextMatches(chapter.title, highlightRegex);
       runningOffset += titleCount;
+
+      const codeOffset = runningOffset;
+      const codeCount = countTextMatches(chapter.code, highlightRegex);
+      runningOffset += codeCount;
 
       let chapterMatches = codeCount + titleCount;
 
@@ -261,12 +258,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
     };
   }, [filteredChapters, highlightRegex, isSearching, collapsedChapterIds]);
 
-  // Reset active match index whenever query or total matches change
   useEffect(() => {
     setActiveMatchIndex(0);
   }, [search, wholeWord, sectionGroup]);
 
-  // Scroll the active highlighted match smoothly into view when stepping through matches
   const scrollToMatch = useCallback((index: number) => {
     const container = readingContainerRef.current;
     if (!container) return;
@@ -288,7 +283,6 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
     [matchLayout.totalMatches, scrollToMatch]
   );
 
-  // Keyboard shortcut: "/" focuses search input
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -308,7 +302,6 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Scroll spy for sticky Table of Contents + Back-to-Top visibility
   useEffect(() => {
     const onScroll = () => {
       setShowBackToTop(window.scrollY > 480);
@@ -334,7 +327,6 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
     return () => window.removeEventListener('scroll', onScroll);
   }, [filteredChapters]);
 
-  // Trigger a temporary visual spotlight on a jumped-to chapter or provision
   const triggerSpotlight = useCallback((elementId: string) => {
     if (spotlightTimerRef.current) {
       window.clearTimeout(spotlightTimerRef.current);
@@ -354,7 +346,6 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
   const jumpToTarget = useCallback(
     (chapterId: string, specificProvisionId?: string) => {
-      // Ensure the chapter is visible and expanded
       setCollapsedChapterIds((prev) => {
         if (!prev.has(chapterId)) return prev;
         const next = new Set(prev);
@@ -373,7 +364,6 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
         }
       };
 
-      // If chapter is currently filtered out, reset filter so the jump always succeeds
       const isCurrentlyVisible = filteredChapters.some((ch) => ch.id === chapterId);
       if (!isCurrentlyVisible) {
         setSectionGroup('All');
@@ -386,7 +376,6 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
     [filteredChapters, triggerSpotlight]
   );
 
-  // Handle deep-linking from RegulationModal ("Read in Gazette")
   useEffect(() => {
     if (!initialFocusSection || loading || regulations.length === 0) return;
 
@@ -423,7 +412,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
   }, [initialFocusSection, loading, regulations, triggerSpotlight, onClearInitialFocus]);
 
   const toggleChapter = (chapterId: string) => {
-    if (isSearching) return; // keep matched chapters expanded while actively searching
+    if (isSearching) return;
     setCollapsedChapterIds((prev) => {
       const next = new Set(prev);
       if (next.has(chapterId)) {
@@ -490,10 +479,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
   };
 
   const filterTabs: Array<{ id: SectionFilter; label: string; count?: number }> = [
-    { id: 'All', label: 'All Sections', count: regulations.length },
+    { id: 'All', label: 'All', count: regulations.length },
     {
-      id: 'Regulations 1–22',
-      label: 'Regulations 1–22',
+      id: 'Regulations',
+      label: 'Regulations',
       count: regulations.filter((r) => r.section_number.startsWith('Regulation ')).length,
     },
     {
@@ -510,57 +499,57 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
   const proseSizeClass =
     textScale === 'large'
-      ? 'text-[18.5px] leading-[1.9]'
-      : 'text-[16.5px] leading-[1.85]';
+      ? 'text-[1.125rem] leading-[1.82]'
+      : 'type-body';
 
   return (
     <div className="space-y-7">
-      {/* Masthead & Search Studio */}
-      <header className="pb-6 border-b border-stone-300/80 dark:border-stone-800 space-y-5">
+      {/* Direct Gazette Masthead & Search Studio */}
+      <header className="pb-6 border-b border-[var(--border-subtle)] space-y-5">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <p className="text-[13px] font-mono text-[#0B4533] dark:text-emerald-400 font-medium tabular-nums">
-              Official Gazette · S.I. No. 79 of 2021 · {regulations.length} Verbatim Provisions · 22 Regulations &amp; 2 Schedules
-            </p>
-            <h1 className="mt-1.5 text-3xl sm:text-[34px] font-semibold tracking-tight text-stone-950 dark:text-stone-50">
+            <h1 className="text-[var(--ink-primary)]">
               Cosmetics Products Labelling Regulations, 2021
             </h1>
+            <p className="mt-2 type-sm tabular-nums text-[var(--ink-muted)]">
+              Official Gazette · S.I. No. 79 of 2021 · {regulations.length} verbatim provisions across 22 Regulations and 2 Schedules
+            </p>
           </div>
 
-          {/* Reading Controls: Expand/Collapse & Text Scale */}
+          {/* Reading Controls */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {!isSearching && filteredChapters.length > 0 && (
               <button
                 type="button"
                 onClick={handleToggleExpandAll}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#1B1A18] text-[13px] font-medium text-stone-700 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white hover:border-stone-400 dark:hover:border-stone-600 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150 whitespace-nowrap shrink-0"
               >
                 {allCollapsed ? (
                   <>
-                    <ChevronsUpDown className="w-3.5 h-3.5" />
-                    <span>Expand All</span>
+                    <ChevronsUpDown className="w-4 h-4" />
+                    <span>Expand all</span>
                   </>
                 ) : (
                   <>
-                    <ChevronsDownUp className="w-3.5 h-3.5" />
-                    <span>Collapse All</span>
+                    <ChevronsDownUp className="w-4 h-4" />
+                    <span>Collapse all</span>
                   </>
                 )}
               </button>
             )}
 
             <div
-              className="inline-flex items-center p-1 rounded-xl bg-stone-200/70 dark:bg-stone-800/80 border border-stone-300/70 dark:border-stone-700/80"
+              className="inline-flex items-center p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
               role="group"
               aria-label="Reading text size"
             >
               <button
                 type="button"
                 onClick={() => handleChangeTextScale('standard')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12.5px] font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 ${
                   textScale === 'standard'
-                    ? 'bg-white dark:bg-[#1B1A18] text-stone-950 dark:text-stone-50 shadow-xs'
-                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-950 dark:hover:text-stone-100'
+                    ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 <Type className="w-3.5 h-3.5" />
@@ -569,10 +558,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleChangeTextScale('large')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12.5px] font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 ${
                   textScale === 'large'
-                    ? 'bg-white dark:bg-[#1B1A18] text-stone-950 dark:text-stone-50 shadow-xs'
-                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-950 dark:hover:text-stone-100'
+                    ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 <Type className="w-4 h-4" />
@@ -582,11 +571,11 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
           </div>
         </div>
 
-        {/* Search Input + Match Navigator + Section Filter Bar */}
+        {/* Search Input + Match Navigator + Connected Section Filter */}
         <div className="space-y-3.5">
           <div className="flex flex-col md:flex-row gap-3">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -603,11 +592,11 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                 }}
                 placeholder='Search keywords or exact phrases (e.g. "net content", expiry, hair dyes)...'
                 aria-label="Search NAFDAC Cosmetics Labelling Regulations"
-                className="w-full pl-10 pr-28 py-2.5 text-[14.5px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#1B1A18] text-stone-950 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-[#0B4533] dark:focus:ring-emerald-400"
+                className="w-full pl-10 pr-28 py-2.5 type-body rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
               />
 
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                {search ? (
+                {search && (
                   <button
                     type="button"
                     onClick={() => {
@@ -615,14 +604,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                       searchInputRef.current?.focus();
                     }}
                     aria-label="Clear search"
-                    className="p-1.5 rounded-lg text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                    className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
                   >
                     <X className="w-4 h-4" />
                   </button>
-                ) : (
-                  <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[11px] font-mono text-stone-400 dark:text-stone-500 border border-stone-200 dark:border-stone-700 rounded">
-                    /
-                  </kbd>
                 )}
 
                 <button
@@ -630,10 +615,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                   onClick={() => setWholeWord((w) => !w)}
                   aria-pressed={wholeWord}
                   title="Match whole words only"
-                  className={`px-2 py-1 rounded-lg text-[12px] font-mono font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1 rounded-md type-sm font-medium border transition-colors duration-150 whitespace-nowrap shrink-0 ${
                     wholeWord
-                      ? 'bg-[#0B4533] text-[#FBF9F5] border-[#0B4533] dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
-                      : 'bg-stone-50 dark:bg-[#141311] text-stone-600 dark:text-stone-400 border-stone-200 dark:border-stone-700 hover:text-stone-950 dark:hover:text-stone-100'
+                      ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                      : 'bg-[var(--surface-page)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   Exact
@@ -641,16 +626,15 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
               </div>
             </div>
 
-            {/* Active Match Stepper when searching */}
             {isSearching && (
-              <div className="flex items-center justify-between md:justify-start gap-2.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#1B1A18] border border-stone-300 dark:border-stone-700 shrink-0">
-                <span className="text-[13.5px] font-mono tabular-nums text-stone-700 dark:text-stone-200 whitespace-nowrap">
+              <div className="flex items-center justify-between md:justify-start gap-2.5 px-3.5 py-2 rounded-lg bg-[var(--surface-sheet)] border border-[var(--border-subtle)] shrink-0">
+                <span className="type-sm tabular-nums text-[var(--ink-secondary)] whitespace-nowrap">
                   {matchLayout.totalMatches > 0 ? (
                     <>
-                      <strong className="text-[#0B4533] dark:text-emerald-400">
+                      <strong className="text-[var(--accent-ink)] font-semibold">
                         {activeMatchIndex + 1}
                       </strong>
-                      <span className="text-stone-400 dark:text-stone-500"> / </span>
+                      <span className="text-[var(--ink-muted)]"> / </span>
                       {matchLayout.totalMatches}{' '}
                       {matchLayout.totalMatches === 1 ? 'match' : 'matches'}
                     </>
@@ -659,14 +643,14 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                   )}
                 </span>
 
-                <div className="flex items-center gap-1 border-l border-stone-200 dark:border-stone-700 pl-2">
+                <div className="flex items-center gap-1 border-l border-[var(--border-subtle)] pl-2">
                   <button
                     type="button"
                     disabled={matchLayout.totalMatches === 0}
                     onClick={() => handleStepMatch(-1)}
                     aria-label="Previous match"
                     title="Previous match (Shift+Enter)"
-                    className="p-1.5 rounded-lg text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                    className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150"
                   >
                     <ChevronUp className="w-4 h-4" />
                   </button>
@@ -676,7 +660,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                     onClick={() => handleStepMatch(1)}
                     aria-label="Next match"
                     title="Next match (Enter)"
-                    className="p-1.5 rounded-lg text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                    className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150"
                   >
                     <ChevronDown className="w-4 h-4" />
                   </button>
@@ -685,10 +669,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
             )}
           </div>
 
-          {/* Section Filter Tabs & Quick-Search Topic Triggers */}
+          {/* Connected Segmented Filter & Inline Topic Index */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div
-              className="inline-flex flex-wrap p-1 rounded-xl bg-stone-200/70 dark:bg-stone-800/80 border border-stone-300/70 dark:border-stone-700/80 self-start"
+              className="inline-flex flex-wrap p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] self-start"
               role="group"
               aria-label="Filter regulations by section group"
             >
@@ -697,45 +681,50 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setSectionGroup(tab.id)}
-                  className={`px-3.5 py-1.5 text-[13.5px] font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                  className={`px-3 py-1.5 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums ${
                     sectionGroup === tab.id
-                      ? 'bg-white dark:bg-[#1B1A18] text-stone-950 dark:text-stone-50 shadow-xs'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-950 dark:hover:text-stone-100'
+                      ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   {tab.label}
                   {typeof tab.count === 'number' && (
-                    <span className="ml-1.5 text-[12px] font-mono text-stone-400 dark:text-stone-500">
-                      {tab.count}
+                    <span className="ml-1.5 text-[var(--ink-muted)] font-normal">
+                      ({tab.count})
                     </span>
                   )}
                 </button>
               ))}
             </div>
 
-            {/* Quiet status summary or Quick Search Topics */}
             {isSearching ? (
-              <p className="text-[13.5px] text-stone-600 dark:text-stone-400 tabular-nums">
-                Showing <strong className="text-stone-900 dark:text-stone-100">{visibleProvisionCount}</strong>{' '}
+              <p className="type-sm text-[var(--ink-muted)] tabular-nums">
+                Showing <strong className="text-[var(--ink-primary)] font-semibold">{visibleProvisionCount}</strong>{' '}
                 {visibleProvisionCount === 1 ? 'provision' : 'provisions'} across{' '}
-                <strong className="text-stone-900 dark:text-stone-100">{filteredChapters.length}</strong>{' '}
+                <strong className="text-[var(--ink-primary)] font-semibold">{filteredChapters.length}</strong>{' '}
                 {filteredChapters.length === 1 ? 'section' : 'sections'}
               </p>
             ) : (
-              <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-                <span className="text-stone-500 dark:text-stone-400 mr-1">Quick lookup:</span>
-                {QUICK_TOPICS.map((topic) => (
-                  <button
-                    key={topic}
-                    type="button"
-                    onClick={() => {
-                      setSearch(topic);
-                      if (sectionGroup === 'Bookmarked') setSectionGroup('All');
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-stone-300/80 dark:border-stone-700/80 bg-[#FBF9F5] dark:bg-[#1B1A18] text-stone-700 dark:text-stone-300 hover:border-[#0B4533] dark:hover:border-emerald-400 hover:text-[#0B4533] dark:hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {topic}
-                  </button>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 type-sm">
+                <span className="text-[var(--ink-muted)]">Common lookups:</span>
+                {QUICK_TOPICS.map((topic, index) => (
+                  <React.Fragment key={topic}>
+                    {index > 0 && (
+                      <span aria-hidden="true" className="text-[var(--border-strong)]">
+                        ·
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch(topic);
+                        if (sectionGroup === 'Bookmarked') setSectionGroup('All');
+                      }}
+                      className="text-[var(--ink-secondary)] hover:text-[var(--accent-ink)] hover:underline underline-offset-4 font-medium transition-colors duration-150 whitespace-nowrap"
+                    >
+                      {topic}
+                    </button>
+                  </React.Fragment>
                 ))}
               </div>
             )}
@@ -746,7 +735,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
       {/* Mobile Section Jumper (< lg) */}
       {!loading && filteredChapters.length > 0 && (
         <div className="lg:hidden flex items-center gap-2.5">
-          <List className="w-4 h-4 text-stone-500 shrink-0" />
+          <List className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
           <label htmlFor="mobile-gazette-jump" className="sr-only">
             Jump to Gazette section
           </label>
@@ -754,30 +743,30 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
             id="mobile-gazette-jump"
             value={activeChapterId || filteredChapters[0]?.id || ''}
             onChange={(e) => jumpToTarget(e.target.value)}
-            className="flex-1 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#1B1A18] px-3.5 py-2.5 text-[14px] text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0B4533] dark:focus:ring-emerald-400"
+            className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] px-3.5 py-2.5 type-sm text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
           >
             {filteredChapters.map((ch) => (
               <option key={ch.id} value={ch.id}>
-                {ch.shortCode} — {ch.title}
+                {ch.shortCode}: {ch.title}
               </option>
             ))}
           </select>
         </div>
       )}
 
-      {/* Main Two-Column Archival Reading Layout */}
+      {/* Main Two-Column Statutory Reading Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Sticky Gazette Contents Rail (Desktop) */}
         <aside
           aria-label="Gazette Table of Contents"
           className="hidden lg:block lg:col-span-4 xl:col-span-3 sticky top-24"
         >
-          <div className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#161513] flex items-center justify-between gap-2">
-              <h2 className="text-[14px] font-semibold text-stone-900 dark:text-stone-100">
-                Gazette Contents
+          <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/55 flex items-baseline justify-between gap-2">
+              <h2 className="type-body font-semibold text-[var(--ink-primary)]">
+                Gazette contents
               </h2>
-              <span className="text-[12px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+              <span className="type-sm tabular-nums text-[var(--ink-muted)]">
                 {filteredChapters.length} {filteredChapters.length === 1 ? 'part' : 'parts'}
               </span>
             </div>
@@ -785,11 +774,11 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
             {loading ? (
               <div className="p-4 space-y-2.5 animate-pulse">
                 {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div key={i} className="h-7 rounded-lg bg-stone-100 dark:bg-stone-800" />
+                  <div key={i} className="h-7 rounded-md bg-[var(--surface-subtle)]" />
                 ))}
               </div>
             ) : filteredChapters.length === 0 ? (
-              <p className="p-4 text-[13.5px] text-stone-500 dark:text-stone-400">
+              <p className="p-4 type-sm text-[var(--ink-muted)]">
                 No sections match your current filter.
               </p>
             ) : (
@@ -802,27 +791,27 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                       key={ch.id}
                       type="button"
                       onClick={() => jumpToTarget(ch.id)}
-                      className={`w-full text-left px-3 py-2 rounded-xl transition-colors flex items-baseline justify-between gap-2 ${
+                      className={`w-full text-left px-3 py-2 rounded-lg transition-colors duration-150 flex items-baseline justify-between gap-2 type-sm ${
                         isActive
-                          ? 'bg-[#0B4533]/10 dark:bg-emerald-500/15 text-[#0B4533] dark:text-emerald-300 font-semibold'
-                          : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800/70'
+                          ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold'
+                          : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <span className="font-mono text-[12px] block opacity-85">
-                          {ch.shortCode}
-                        </span>
-                        <span className="block text-[13.5px] leading-snug truncate">
+                        <span className="block truncate">
+                          <span className="tabular-nums text-[var(--ink-muted)] mr-1.5">
+                            {ch.shortCode}
+                          </span>
                           {ch.title}
                         </span>
                       </div>
 
                       {isSearching && chMatches > 0 ? (
-                        <span className="font-mono text-[12px] tabular-nums text-amber-800 dark:text-amber-300 font-semibold shrink-0">
+                        <span className="tabular-nums text-[var(--status-warn-ink)] font-semibold shrink-0">
                           {chMatches}
                         </span>
                       ) : ch.provisions.length > 1 ? (
-                        <span className="font-mono text-[11.5px] tabular-nums text-stone-400 dark:text-stone-500 shrink-0">
+                        <span className="tabular-nums text-[var(--ink-muted)] shrink-0">
                           {ch.provisions.length}
                         </span>
                       ) : null}
@@ -837,46 +826,47 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
         {/* Verbatim Gazette Reading Canvas */}
         <div ref={readingContainerRef} className="lg:col-span-8 xl:col-span-9 space-y-5 min-w-0">
           {loading ? (
-            <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-8 space-y-6 animate-pulse">
+            <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-8 space-y-6 animate-pulse">
               {[1, 2, 3, 4].map((i) => (
                 <div key={i} className="space-y-3">
-                  <div className="h-5 bg-stone-200 dark:bg-stone-800 rounded w-1/3" />
-                  <div className="h-4 bg-stone-200 dark:bg-stone-800 rounded w-full" />
-                  <div className="h-4 bg-stone-200 dark:bg-stone-800 rounded w-5/6" />
+                  <div className="h-5 bg-[var(--surface-subtle)] rounded w-1/3" />
+                  <div className="h-4 bg-[var(--surface-subtle)] rounded w-full" />
+                  <div className="h-4 bg-[var(--surface-subtle)] rounded w-5/6" />
                 </div>
               ))}
             </section>
           ) : filteredChapters.length === 0 ? (
-            <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl py-16 px-6 text-center">
-              <BookOpen className="w-9 h-9 text-stone-400 mx-auto mb-3.5" />
-              <p className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+            <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl py-16 px-6 text-center">
+              <BookOpen className="w-8 h-8 text-[var(--ink-muted)] mx-auto mb-3.5" />
+              <h2 className="text-[var(--ink-primary)]">
                 {sectionGroup === 'Bookmarked' && bookmarkedSections.size === 0
                   ? 'No bookmarked provisions yet'
                   : 'No matching provisions found'}
-              </p>
-              <p className="text-[14.5px] text-stone-600 dark:text-stone-400 mt-1.5 max-w-md mx-auto leading-relaxed">
+              </h2>
+              <p className="type-body text-[var(--ink-secondary)] mt-2 max-w-md mx-auto">
                 {sectionGroup === 'Bookmarked' && bookmarkedSections.size === 0
-                  ? 'Use the bookmark icon on any regulation clause to pin frequently referenced sections for rapid vetting.'
-                  : 'Try another keyword, turn off Exact word matching, or switch back to All Sections.'}
+                  ? 'Pin any regulation clause using its bookmark action to keep frequently cited provisions at hand.'
+                  : 'Try another keyword, turn off Exact word matching, or switch back to All sections.'}
               </p>
               <div className="mt-5 flex items-center justify-center gap-3">
-                {search && (
+                {search ? (
                   <button
                     type="button"
                     onClick={() => setSearch('')}
-                    className="px-4 py-2 rounded-xl text-[13.5px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] text-[#FBF9F5] transition-colors"
+                    className="px-4 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150"
                   >
-                    Clear Search
+                    Clear search
                   </button>
-                )}
-                {sectionGroup !== 'All' && (
-                  <button
-                    type="button"
-                    onClick={() => setSectionGroup('All')}
-                    className="px-4 py-2 rounded-xl text-[13.5px] font-medium border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
-                  >
-                    View All Sections
-                  </button>
+                ) : (
+                  sectionGroup !== 'All' && (
+                    <button
+                      type="button"
+                      onClick={() => setSectionGroup('All')}
+                      className="px-4 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150"
+                    >
+                      Show all sections
+                    </button>
+                  )
                 )}
               </div>
             </section>
@@ -890,24 +880,33 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                 <section
                   key={chapter.id}
                   id={chapter.id}
-                  className={`scroll-mt-24 bg-white dark:bg-[#1B1A18] border rounded-2xl overflow-hidden transition-colors ${
+                  className={`scroll-mt-24 bg-[var(--surface-sheet)] border rounded-xl overflow-hidden transition-colors duration-150 ${
                     isChapterSpotlighted
-                      ? 'border-[#0B4533] dark:border-emerald-400 ring-2 ring-[#0B4533]/20 dark:ring-emerald-400/25'
-                      : 'border-stone-200/90 dark:border-stone-800'
+                      ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/20'
+                      : 'border-[var(--border-subtle)]'
                   }`}
                 >
-                  {/* Chapter Header */}
+                  {/* Chapter Header Starting Directly With H2 */}
                   <button
                     type="button"
                     onClick={() => toggleChapter(chapter.id)}
                     aria-expanded={isExpanded}
-                    className={`w-full text-left px-6 sm:px-8 py-5 bg-[#FBF9F5] dark:bg-[#161513] flex items-start justify-between gap-4 transition-colors ${
-                      isExpanded ? 'border-b border-stone-200/90 dark:border-stone-800' : ''
-                    } ${isSearching ? 'cursor-default' : 'hover:bg-stone-100/80 dark:hover:bg-[#1E1D1A]'}`}
+                    className={`w-full text-left px-6 sm:px-8 py-5 bg-[var(--surface-subtle)]/45 flex items-start justify-between gap-4 transition-colors duration-150 ${
+                      isExpanded ? 'border-b border-[var(--border-subtle)]' : ''
+                    } ${isSearching ? 'cursor-default' : 'hover:bg-[var(--surface-subtle)]'}`}
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] font-mono">
-                        <span className="font-semibold text-[#0B4533] dark:text-emerald-400">
+                    <div className="min-w-0">
+                      <h2 className="text-[var(--ink-primary)]">
+                        <HighlightedText
+                          text={chapter.title}
+                          regex={highlightRegex}
+                          baseOffset={chMeta?.titleOffset ?? 0}
+                          activeMatchIndex={activeMatchIndex}
+                        />
+                      </h2>
+
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 type-sm tabular-nums">
+                        <span className="font-semibold text-[var(--accent-ink)]">
                           <HighlightedText
                             text={chapter.code}
                             regex={highlightRegex}
@@ -917,39 +916,30 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                         </span>
                         {chapter.provisions.length > 1 && (
                           <>
-                            <span className="text-stone-300 dark:text-stone-700" aria-hidden="true">
+                            <span className="text-[var(--border-strong)]" aria-hidden="true">
                               ·
                             </span>
-                            <span className="text-stone-500 dark:text-stone-400 tabular-nums">
+                            <span className="text-[var(--ink-muted)]">
                               {chapter.provisions.length} sub-regulations
                             </span>
                           </>
                         )}
                         {isSearching && chMeta && chMeta.totalMatches > 0 && (
                           <>
-                            <span className="text-stone-300 dark:text-stone-700" aria-hidden="true">
+                            <span className="text-[var(--border-strong)]" aria-hidden="true">
                               ·
                             </span>
-                            <span className="text-amber-800 dark:text-amber-300 font-semibold tabular-nums">
+                            <span className="text-[var(--status-warn-ink)] font-semibold">
                               {chMeta.totalMatches}{' '}
                               {chMeta.totalMatches === 1 ? 'match' : 'matches'}
                             </span>
                           </>
                         )}
                       </div>
-
-                      <h2 className="text-xl font-semibold text-stone-950 dark:text-stone-50 tracking-tight leading-snug">
-                        <HighlightedText
-                          text={chapter.title}
-                          regex={highlightRegex}
-                          baseOffset={chMeta?.titleOffset ?? 0}
-                          activeMatchIndex={activeMatchIndex}
-                        />
-                      </h2>
                     </div>
 
                     {!isSearching && (
-                      <span className="mt-1 p-1 rounded-lg text-stone-400 dark:text-stone-500 shrink-0">
+                      <span className="mt-0.5 p-1 rounded-md text-[var(--ink-muted)] shrink-0">
                         {isExpanded ? (
                           <ChevronUp className="w-5 h-5" />
                         ) : (
@@ -961,7 +951,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
                   {/* Verbatim Provisions List */}
                   {isExpanded && (
-                    <div className="divide-y divide-stone-200/80 dark:divide-stone-800/90">
+                    <div className="divide-y divide-[var(--border-subtle)]">
                       {chapter.provisions.map((reg) => {
                         const provId = getProvisionElementId(reg.section_number);
                         const isBookmarked = bookmarkedSections.has(reg.section_number);
@@ -975,17 +965,17 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                           <article
                             key={reg.id}
                             id={provId}
-                            className={`scroll-mt-28 px-6 sm:px-8 py-6 transition-colors ${
+                            className={`scroll-mt-28 px-6 sm:px-8 py-6 transition-colors duration-150 ${
                               isProvSpotlighted
-                                ? 'bg-amber-50/70 dark:bg-emerald-950/25'
+                                ? 'bg-[var(--accent-tint)]/60'
                                 : ''
                             }`}
                           >
                             {/* Provision Toolbar Row */}
                             <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] font-mono">
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 type-sm tabular-nums">
                                 {showSubHeader ? (
-                                  <span className="font-semibold text-[#0B4533] dark:text-emerald-400">
+                                  <span className="font-semibold text-[var(--accent-ink)]">
                                     <HighlightedText
                                       text={reg.section_number}
                                       regex={highlightRegex}
@@ -994,19 +984,19 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                     />
                                   </span>
                                 ) : (
-                                  <span className="text-stone-500 dark:text-stone-400">
+                                  <span className="text-[var(--ink-muted)]">
                                     Verbatim statutory text
                                   </span>
                                 )}
                                 {isBookmarked && (
                                   <>
                                     <span
-                                      className="text-stone-300 dark:text-stone-700"
+                                      className="text-[var(--border-strong)]"
                                       aria-hidden="true"
                                     >
                                       ·
                                     </span>
-                                    <span className="text-[#0B4533] dark:text-emerald-400 font-medium">
+                                    <span className="text-[var(--accent-ink)] font-medium">
                                       Bookmarked
                                     </span>
                                   </>
@@ -1023,10 +1013,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                       ? `Remove bookmark for ${reg.section_number}`
                                       : `Bookmark ${reg.section_number}`
                                   }
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
                                     isBookmarked
-                                      ? 'text-[#0B4533] dark:text-emerald-300 bg-[#0B4533]/10 dark:bg-emerald-500/15'
-                                      : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800'
+                                      ? 'text-[var(--accent-ink)] bg-[var(--accent-tint)]'
+                                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]'
                                   }`}
                                 >
                                   <Bookmark
@@ -1041,12 +1031,12 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                   type="button"
                                   onClick={() => handleCopyCitation(reg)}
                                   title={`Copy verbatim citation for ${reg.section_number}`}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md type-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 whitespace-nowrap shrink-0"
                                 >
                                   {isCopied ? (
                                     <>
-                                      <Check className="w-3.5 h-3.5 text-[#0B4533] dark:text-emerald-400" />
-                                      <span className="text-[#0B4533] dark:text-emerald-400">
+                                      <Check className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                                      <span className="text-[var(--accent-ink)]">
                                         Copied
                                       </span>
                                     </>
@@ -1060,9 +1050,9 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                               </div>
                             </div>
 
-                            {/* Exact Verbatim Gazette Text */}
+                            {/* Exact Verbatim Gazette Text in Newsreader Serif */}
                             <p
-                              className={`${proseSizeClass} text-stone-800 dark:text-stone-200 max-w-[65ch] whitespace-pre-line`}
+                              className={`font-gazette ${proseSizeClass} text-[var(--ink-primary)] max-w-[65ch] whitespace-pre-line`}
                             >
                               <HighlightedText
                                 text={reg.rule_text}
@@ -1072,10 +1062,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                               />
                             </p>
 
-                            {/* Statutory Cross-References detected in text */}
+                            {/* Statutory Cross-References */}
                             {crossRefs.length > 0 && (
-                              <div className="mt-4 pt-3.5 border-t border-stone-100 dark:border-stone-800/70 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
-                                <span className="text-stone-500 dark:text-stone-400">
+                              <div className="mt-4 pt-3.5 border-t border-[var(--border-subtle)]/70 flex flex-wrap items-center gap-x-4 gap-y-1.5 type-sm">
+                                <span className="text-[var(--ink-muted)]">
                                   Referenced in this provision:
                                 </span>
                                 {crossRefs.map((ref) => (
@@ -1083,7 +1073,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                     key={ref.targetChapterId}
                                     type="button"
                                     onClick={() => jumpToTarget(ref.targetChapterId)}
-                                    className="inline-flex items-center gap-1 font-medium text-[#0B4533] dark:text-emerald-400 hover:underline underline-offset-2 whitespace-nowrap shrink-0"
+                                    className="inline-flex items-center gap-1 font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
                                   >
                                     <span>{ref.label}</span>
                                     <ArrowRight className="w-3.5 h-3.5" />
@@ -1103,7 +1093,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
           {/* Bottom Reading Footer & Back to Top */}
           {!loading && filteredChapters.length > 0 && (
-            <div className="pt-2 pb-6 flex flex-wrap items-center justify-between gap-4 text-[13px] text-stone-500 dark:text-stone-400">
+            <div className="pt-2 pb-6 flex flex-wrap items-center justify-between gap-4 type-sm text-[var(--ink-muted)]">
               <span>
                 Verbatim text of the Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79 of 2021).
               </span>
@@ -1111,7 +1101,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#1B1A18] text-stone-700 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                   <span>Back to top</span>

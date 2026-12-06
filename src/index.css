@@ -2,58 +2,180 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-serif: "Fraunces", Georgia, serif;
+  --font-serif: "Newsreader", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-forest-950: #062C20;
-  --color-forest-900: #0B4533;
-  --color-forest-800: #0E5840;
-  --color-forest-700: #136F52;
-  --color-paper: #F7F5F0;
-  --color-paper-soft: #FBF9F5;
-  --color-paper-inset: #F1EDE5;
+
+  /* Exempt architectural display & brand lockup scale */
+  --text-display: clamp(2rem, 3.3vw, 2.8rem);
+  --text-brand: 1.125rem;
+
+  /* Strict 3-size body scale (nothing below 13.5px) */
+  --text-heading: 1.25rem;
+  --text-body: 0.96875rem;
+  --text-sm: 0.84375rem;
+
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  --surface-page: #F4F7F5;
+  --surface-sheet: #FFFFFF;
+  --surface-subtle: #EBF0ED;
+  --surface-canvas: #E2E9E5;
+  --border-subtle: #D5DFDA;
+  --border-strong: #B5C5BD;
+  --ink-primary: #0B1612;
+  --ink-secondary: #2C3D36;
+  --ink-muted: #4E635A;
+  --accent-primary: #095234;
+  --accent-hover: #063B25;
+  --accent-tint: #E1EFE8;
+  --accent-ink: #073D27;
+  --status-ok-bg: #E4F2EB;
+  --status-ok-border: #B4D9C6;
+  --status-ok-ink: #084C30;
+  --status-err-bg: #FCECEB;
+  --status-err-border: #F3C1BD;
+  --status-err-ink: #A61B1B;
+  --status-warn-bg: #FEF4E2;
+  --status-warn-border: #F2D29B;
+  --status-warn-ink: #8A4F00;
+}
+
+.dark {
+  --surface-page: #0A100E;
+  --surface-sheet: #101815;
+  --surface-subtle: #16211D;
+  --surface-canvas: #0D1412;
+  --border-subtle: #21302A;
+  --border-strong: #30463D;
+  --ink-primary: #EDF3F0;
+  --ink-secondary: #C4D1CA;
+  --ink-muted: #8EA499;
+  --accent-primary: #0E6E47;
+  --accent-hover: #128355;
+  --accent-tint: rgba(52, 211, 153, 0.13);
+  --accent-ink: #5EEAD4;
+  --status-ok-bg: rgba(16, 185, 129, 0.14);
+  --status-ok-border: rgba(52, 211, 153, 0.32);
+  --status-ok-ink: #6EE7B7;
+  --status-err-bg: rgba(239, 68, 68, 0.14);
+  --status-err-border: rgba(248, 113, 113, 0.32);
+  --status-err-ink: #FCA5A5;
+  --status-warn-bg: rgba(245, 158, 11, 0.14);
+  --status-warn-border: rgba(251, 191, 36, 0.32);
+  --status-warn-ink: #FCD34D;
 }
 
 @layer base {
   html {
     font-size: 16px;
     text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
   }
 
   body {
     font-family: var(--font-sans);
-    font-size: 16.5px;
-    font-weight: 475;
-    line-height: 1.78;
+    font-size: var(--text-body);
+    font-weight: 450;
+    line-height: 1.68;
+    background-color: var(--surface-page);
+    color: var(--ink-primary);
   }
 
-  .dark body {
-    font-weight: 490;
-    letter-spacing: 0.008em;
-  }
-
-  h1, h2 {
+  h1 {
     font-family: var(--font-serif);
+    font-size: var(--text-display);
+    font-weight: 500;
+    line-height: 1.08;
+    letter-spacing: -0.025em;
     text-wrap: balance;
     font-optical-sizing: auto;
   }
 
-  h3, h4 {
+  h2 {
     font-family: var(--font-sans);
+    font-size: var(--text-heading);
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  h3,
+  h4 {
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    font-weight: 600;
+    line-height: 1.5;
+    letter-spacing: -0.01em;
     text-wrap: balance;
   }
 }
 
-.font-editorial {
+.font-gazette {
   font-family: var(--font-serif);
   font-optical-sizing: auto;
+}
+
+.type-display {
+  font-family: var(--font-serif);
+  font-size: var(--text-display);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  font-optical-sizing: auto;
+}
+
+.type-heading {
+  font-size: var(--text-heading);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.type-body {
+  font-size: var(--text-body);
+  line-height: 1.68;
+}
+
+.type-sm {
+  font-size: var(--text-sm);
+  line-height: 1.45;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle archival scrollbars */
+/* Crisp architectural stage registration corners */
+.stage-frame {
+  position: relative;
+}
+
+.stage-frame::before,
+.stage-frame::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  border-color: var(--border-strong);
+}
+
+.stage-frame::before {
+  top: 14px;
+  left: 14px;
+  border-top: 1.5px solid var(--border-strong);
+  border-left: 1.5px solid var(--border-strong);
+}
+
+.stage-frame::after {
+  bottom: 14px;
+  right: 14px;
+  border-bottom: 1.5px solid var(--border-strong);
+  border-right: 1.5px solid var(--border-strong);
+}
+
+/* Subtle mineral scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -62,11 +184,24 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(120, 113, 108, 0.28);
+  background: rgba(82, 102, 94, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(120, 113, 108, 0.48);
+  background: rgba(82, 102, 94, 0.48);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 @media print {
@@ -77,7 +212,7 @@
   body,
   html {
     background: #ffffff !important;
-    color: #1c1917 !important;
+    color: #0b1612 !important;
     margin: 0 !important;
     padding: 0 !important;
   }

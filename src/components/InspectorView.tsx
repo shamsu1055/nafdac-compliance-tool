@@ -6,7 +6,7 @@ import {
   Clock,
   FileText,
   Loader2,
-  UploadCloud,
+  Upload,
   X,
 } from 'lucide-react';
 import type { AnalysisSummary, UsageSnapshot } from '../../shared/types.ts';
@@ -37,9 +37,9 @@ const ACCEPTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'applic
 
 const ANALYSIS_STEPS = [
   'Reading product artwork and extracting text declarations',
-  'Cross-referencing brand origin against manufacturer address',
+  'Cross-referencing brand origin against manufacturer location',
   'Screening ingredients, claims, and spelling accuracy',
-  'Mapping deficiencies to Cosmetics Products Labelling Regulations, 2021',
+  'Mapping findings to Cosmetics Products Labelling Regulations, 2021',
 ];
 
 function formatBytes(bytes: number): string {
@@ -103,11 +103,11 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
     if (!file) return;
 
     if (!ACCEPTED_TYPES.has(file.type)) {
-      setLocalError('Unsupported format. Please choose a PNG, JPG, WEBP image, or PDF document.');
+      setLocalError('Unsupported format. Choose a PNG, JPG, WEBP image, or PDF document.');
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
-      setLocalError('File exceeds the 10 MB limit. Please upload a smaller image or PDF.');
+      setLocalError('File exceeds the 10 MB limit. Upload a smaller image or PDF.');
       return;
     }
     onSelectFile(file);
@@ -133,219 +133,222 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   const displayError = localError || errorMessage;
 
   return (
-    <div className="space-y-7">
-      {/* Concise Page Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5">
-        <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-stone-950 dark:text-stone-50">
-          Label Compliance Vetting
-        </h1>
-        <p className="text-[13px] font-mono text-[#0B4533] dark:text-emerald-400 font-medium">
-          NAFDAC · Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79)
+    <div className="space-y-8">
+      {/* Direct Workspace Masthead */}
+      <header className="pb-6 border-b border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="max-w-[65ch]">
+          <h1 className="text-[var(--ink-primary)]">
+            Vet cosmetic labels against the 2021 Gazette
+          </h1>
+          <p className="mt-2.5 type-body text-[var(--ink-secondary)] max-w-[58ch]">
+            Upload a packaging proof, dieline, or label photograph to inspect mandatory NAFDAC declarations, origin claims, and ingredient disclosures.
+          </p>
+        </div>
+        <p className="type-sm text-[var(--ink-muted)] tabular-nums shrink-0">
+          Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79)
         </p>
-      </div>
+      </header>
 
-      {/* Main 12-Column Vetting Workbench */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left 7 Columns: Upload Studio + Real-Time Quota Tracker */}
-        <div className="lg:col-span-7 space-y-6">
-          <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6 sm:p-9">
-          <div className="mb-6">
-            <h2 className="text-xl font-semibold text-stone-950 dark:text-stone-50 tracking-tight">
-              Submit Product Label Artwork
-            </h2>
-            <p className="mt-1.5 text-[15.5px] text-stone-700 dark:text-stone-300 leading-[1.75] max-w-[60ch]">
-              Provide a sharp front or full-wrap packaging proof for line-by-line regulatory inspection.
-            </p>
-          </div>
-
-          {/* Error Banner */}
-          {displayError && (
-            <div
-              role="alert"
-              className="mb-6 p-4 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 flex items-start gap-3.5 text-rose-900 dark:text-rose-100"
-            >
-              <AlertCircle className="w-5 h-5 text-rose-700 dark:text-rose-400 shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold">Unable to process label</p>
-                <p className="mt-1 text-[14.5px] text-rose-900 dark:text-rose-100 leading-relaxed">{displayError}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setLocalError(null);
-                  onClearError();
-                }}
-                aria-label="Dismiss error"
-                className="text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-100 p-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* Architectural 12-Column Inspection Workbench */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+        {/* Left 7 Columns: Live Artwork Stage + Quota Ledger */}
+        <div className="lg:col-span-7 space-y-8">
+          <section aria-labelledby="upload-stage-heading" className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4">
+              <h2 id="upload-stage-heading" className="text-[var(--ink-primary)]">
+                Submit packaging artwork
+              </h2>
+              <span className="type-sm text-[var(--ink-muted)] tabular-nums">
+                PNG, JPG, WEBP, PDF · Max 10 MB
+              </span>
             </div>
-          )}
 
-          {/* Upload Zone or Analyzing State */}
-          {isAnalyzing ? (
-            <div className="py-9 px-6 sm:px-8 rounded-xl border border-stone-200 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#141311]">
-              <div className="flex flex-wrap items-start justify-between gap-4 mb-7 pb-5 border-b border-stone-200/80 dark:border-stone-800">
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <Loader2 className="w-5 h-5 text-[#0B4533] dark:text-emerald-400 animate-spin shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <h3 className="text-base font-semibold text-stone-950 dark:text-stone-50">
-                      Vetting Label Against Official Gazette
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[13px] font-mono tabular-nums text-stone-600 dark:text-stone-400">
-                      <span className="truncate max-w-[240px]">{selectedFile?.name}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1 text-[#0B4533] dark:text-emerald-400 font-medium">
-                        <Clock className="w-3.5 h-3.5" />
-                        {formatElapsed(elapsedSeconds)}
-                      </span>
+            {displayError && (
+              <div
+                role="alert"
+                className="p-4 rounded-xl bg-[var(--status-err-bg)] border border-[var(--status-err-border)] flex items-start gap-3 text-[var(--status-err-ink)]"
+              >
+                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                  <p className="type-body font-semibold">Unable to process label</p>
+                  <p className="mt-0.5 type-sm">{displayError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocalError(null);
+                    onClearError();
+                  }}
+                  aria-label="Dismiss error"
+                  className="p-1 opacity-75 hover:opacity-100 transition-opacity duration-150"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {isAnalyzing ? (
+              <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
+                <div className="flex flex-wrap items-start justify-between gap-4 pb-5 mb-6 border-b border-[var(--border-subtle)]">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <Loader2 className="w-5 h-5 text-[var(--accent-ink)] animate-spin shrink-0 mt-1" />
+                    <div className="min-w-0">
+                      <h3 className="text-[var(--ink-primary)]">
+                        Inspecting label against official Gazette provisions
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 type-sm tabular-nums text-[var(--ink-muted)]">
+                        <span className="truncate max-w-[260px]">{selectedFile?.name}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-[var(--accent-ink)] font-medium">
+                          <Clock className="w-3.5 h-3.5" />
+                          {formatElapsed(elapsedSeconds)}
+                        </span>
+                      </div>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={onCancelAnalysis}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--status-err-border)] text-[var(--ink-secondary)] hover:text-[var(--status-err-ink)] type-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>Cancel vetting</span>
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onCancelAnalysis}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#1B1A18] text-[13px] font-semibold text-stone-700 dark:text-stone-200 hover:text-rose-700 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-800 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Cancel Vetting</span>
-                </button>
-              </div>
-
-              <ol className="space-y-4">
-                {ANALYSIS_STEPS.map((step, index) => {
-                  const done = index < activeStepIndex;
-                  const current = index === activeStepIndex;
-                  return (
-                    <li
-                      key={step}
-                      className={`flex items-start gap-3.5 text-[15px] leading-snug transition-opacity ${
-                        done || current
-                          ? 'text-stone-900 dark:text-stone-100'
-                          : 'text-stone-400 dark:text-stone-600'
-                      }`}
-                    >
-                      <span
-                        className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border text-xs font-mono mt-0.5 ${
-                          done
-                            ? 'bg-[#0B4533] border-[#0B4533] text-white'
-                            : current
-                            ? 'border-[#0B4533] text-[#0B4533] dark:border-emerald-400 dark:text-emerald-400'
-                            : 'border-stone-300 dark:border-stone-700 text-stone-400 dark:text-stone-600'
+                <ol className="space-y-4">
+                  {ANALYSIS_STEPS.map((step, index) => {
+                    const done = index < activeStepIndex;
+                    const current = index === activeStepIndex;
+                    return (
+                      <li
+                        key={step}
+                        className={`flex items-start gap-3.5 type-body transition-opacity duration-200 ${
+                          done || current
+                            ? 'text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)] opacity-55'
                         }`}
                       >
-                        {done ? <Check className="w-3.5 h-3.5" /> : index + 1}
-                      </span>
-                      <span>{step}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          ) : (
-            <>
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border type-sm tabular-nums font-semibold mt-0.5 ${
+                            done
+                              ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
+                              : current
+                              ? 'border-[var(--accent-primary)] text-[var(--accent-ink)]'
+                              : 'border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {done ? <Check className="w-3.5 h-3.5" /> : index + 1}
+                        </span>
+                        <span>{step}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            ) : (
+              <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+                {/* Tactile Dieline Inspection Dropstage */}
+                <div
+                  onDragOver={(e) => {
                     e.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-                aria-label="Upload product label file"
-                className={`relative rounded-xl border-2 border-dashed px-8 py-12 sm:py-14 text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400 ${
-                  isDragging
-                    ? 'border-[#0B4533] bg-emerald-50/60 dark:border-emerald-400 dark:bg-emerald-950/30'
-                    : 'border-stone-300 dark:border-stone-700 hover:border-[#0B4533]/70 dark:hover:border-emerald-500/70 bg-[#FBF9F5] dark:bg-[#141311]'
-                }`}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".png,.jpg,.jpeg,.webp,.pdf"
-                  onChange={(e) => validateAndPick(e.target.files?.[0])}
-                  className="hidden"
-                />
-
-                {selectedFile ? (
-                  <div className="flex flex-col items-center">
-                    <div className="relative inline-block mb-5">
-                      {previewUrl && selectedFile.type !== 'application/pdf' ? (
-                        <img
-                          src={previewUrl}
-                          alt="Selected product label preview"
-                          referrerPolicy="no-referrer"
-                          className="max-h-64 max-w-full rounded-lg border border-stone-200 dark:border-stone-700 object-contain bg-white dark:bg-stone-900"
-                        />
-                      ) : (
-                        <div className="w-36 h-44 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 flex flex-col items-center justify-center p-4">
-                          <FileText className="w-10 h-10 text-[#0B4533] dark:text-emerald-400 mb-2" />
-                          <span className="font-mono text-xs font-medium text-stone-700 dark:text-stone-300">
-                            PDF Artwork
-                          </span>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handleRemove}
-                        aria-label="Remove selected file"
-                        className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 flex items-center justify-center shadow-sm hover:bg-rose-700 dark:hover:bg-rose-500 dark:hover:text-white transition-colors"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <p className="text-[15px] font-semibold text-stone-950 dark:text-stone-50 max-w-md truncate">
-                      {selectedFile.name}
-                    </p>
-                    <p className="mt-1.5 text-[13.5px] font-mono tabular-nums text-stone-700 dark:text-stone-300">
-                      {formatBytes(selectedFile.size)} · Click to replace file
-                    </p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center">
-                    <div className="w-14 h-14 rounded-xl bg-emerald-950/[0.06] dark:bg-emerald-400/10 border border-emerald-900/15 dark:border-emerald-400/20 flex items-center justify-center mb-5">
-                      <UploadCloud className="w-7 h-7 text-[#0B4533] dark:text-emerald-400" />
-                    </div>
-                    <p className="text-[17px] font-semibold text-stone-950 dark:text-stone-50">
-                      Drop label artwork here, or click to browse
-                    </p>
-                    <p className="mt-2 text-[15px] text-stone-700 dark:text-stone-300">
-                      Supports packaging proofs, dielines, or clear label photographs
-                    </p>
-                    <p className="mt-5 text-[13px] font-mono text-stone-600 dark:text-stone-400 tabular-nums">
-                      PNG · JPG · WEBP · PDF · Max 10 MB
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <p className="text-[14px] text-stone-700 dark:text-stone-300 leading-relaxed max-w-md">
-                  Pre-registration placeholders for NAFDAC Reg. No., Batch, and Date Markings are recognized
-                  automatically.
-                </p>
-                <button
-                  type="button"
-                  disabled={!selectedFile || isAnalyzing}
-                  onClick={onSubmitAnalysis}
-                  className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl text-[15px] font-semibold bg-[#0B4533] hover:bg-[#0E5840] active:scale-[0.99] text-[#FBF9F5] transition-all whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1B1A18]"
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={handleDrop}
+                  onClick={() => fileInputRef.current?.click()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  aria-label="Upload product label file"
+                  className={`stage-frame px-6 sm:px-10 py-12 sm:py-14 text-center cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)] ${
+                    isDragging
+                      ? 'bg-[var(--accent-tint)]'
+                      : selectedFile
+                      ? 'bg-[var(--surface-subtle)]/65 hover:bg-[var(--surface-subtle)]'
+                      : 'bg-[var(--surface-sheet)] hover:bg-[var(--surface-subtle)]/75'
+                  }`}
                 >
-                  <span>Start Label Vetting</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,.pdf"
+                    onChange={(e) => validateAndPick(e.target.files?.[0])}
+                    className="hidden"
+                  />
+
+                  {selectedFile ? (
+                    <div className="flex flex-col items-center">
+                      <div className="relative inline-block mb-4">
+                        {previewUrl && selectedFile.type !== 'application/pdf' ? (
+                          <img
+                            src={previewUrl}
+                            alt="Selected product label preview"
+                            referrerPolicy="no-referrer"
+                            className="max-h-64 max-w-full rounded-lg border border-[var(--border-subtle)] object-contain bg-[var(--surface-canvas)] p-2"
+                          />
+                        ) : (
+                          <div className="w-36 h-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] flex flex-col items-center justify-center p-4">
+                            <FileText className="w-9 h-9 text-[var(--accent-ink)] mb-2" />
+                            <span className="type-sm font-semibold text-[var(--ink-secondary)]">
+                              PDF proof
+                            </span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleRemove}
+                          aria-label="Remove selected file"
+                          className="absolute -top-2.5 -right-2.5 w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--surface-sheet)] flex items-center justify-center shadow-xs hover:bg-[var(--status-err-ink)] hover:text-white transition-colors duration-150"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <p className="type-body font-semibold text-[var(--ink-primary)] max-w-md truncate">
+                        {selectedFile.name}
+                      </p>
+                      <p className="mt-1 type-sm tabular-nums text-[var(--ink-muted)]">
+                        {formatBytes(selectedFile.size)} · Click to replace artwork
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center max-w-md mx-auto">
+                      <div className="w-12 h-12 rounded-xl bg-[var(--accent-tint)] text-[var(--accent-ink)] flex items-center justify-center mb-4">
+                        <Upload className="w-5 h-5" />
+                      </div>
+                      <p className="type-heading font-semibold text-[var(--ink-primary)]">
+                        Drop label artwork here, or browse files
+                      </p>
+                      <p className="mt-1.5 type-body text-[var(--ink-secondary)]">
+                        Provide a sharp front panel or full-wrap packaging proof for clause-by-clause review.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Action Bar Separated by 1px Hairline */}
+                <div className="px-6 sm:px-8 py-4 bg-[var(--surface-subtle)]/55 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <p className="type-sm text-[var(--ink-muted)] max-w-[46ch]">
+                    Pre-registration placeholders for NAFDAC Reg. No., batch code, and date markings are recognized automatically.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={!selectedFile || isAnalyzing}
+                    onClick={onSubmitAnalysis}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg type-body font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:translate-y-px text-white transition-colors duration-150 whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2"
+                  >
+                    <span>Start label vetting</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </>
-          )}
+            )}
           </section>
 
           <UsageRateCard
@@ -356,57 +359,53 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
           />
         </div>
 
-        {/* Right 5 Columns: Vetting Protocol & Recent Vetting Reports */}
-        <div className="lg:col-span-5 space-y-6">
-          <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6 sm:p-7">
-            <h2 className="text-lg font-semibold text-stone-950 dark:text-stone-50 mb-4 tracking-tight">
-              Division Vetting Protocol
+        {/* Right 5 Columns: Statutory Inspection Scope & Recent Inspections */}
+        <aside className="lg:col-span-5 space-y-8 lg:pl-2">
+          <section aria-labelledby="protocol-heading">
+            <h2 id="protocol-heading" className="text-[var(--ink-primary)] pb-3.5 border-b border-[var(--border-subtle)]">
+              What each inspection verifies
             </h2>
-            <dl className="divide-y divide-stone-200/90 dark:divide-stone-800">
-              <div className="py-4 first:pt-1">
-                <dt className="text-[15.5px] font-semibold text-stone-950 dark:text-stone-50">
-                  <span className="font-editorial text-[#0B4533] dark:text-emerald-400 mr-2">01.</span>
-                  Origin &amp; Claim Integrity
+            <dl className="divide-y divide-[var(--border-subtle)]">
+              <div className="py-4">
+                <dt className="type-body font-semibold text-[var(--ink-primary)]">
+                  Origin and claim accuracy
                 </dt>
-                <dd className="mt-1.5 text-[15px] text-stone-800 dark:text-stone-200 leading-[1.78] max-w-[60ch]">
+                <dd className="mt-1 type-body text-[var(--ink-secondary)] max-w-[60ch]">
                   <RegulationLinkedText
-                    text="Cross-checks brand geographical cues against the physical factory address (Regulation 3(4), Regulation 11(1)) and flags unsubstantiated claims (Regulation 3(11))."
+                    text="Cross-checks brand geographical cues against the physical factory location (Regulation 3(4), Regulation 11(1)) and flags unsubstantiated therapeutic claims (Regulation 3(11))."
                     onSelectRegulation={onSelectRegulation}
                   />
                 </dd>
               </div>
               <div className="py-4">
-                <dt className="text-[15.5px] font-semibold text-stone-950 dark:text-stone-50">
-                  <span className="font-editorial text-[#0B4533] dark:text-emerald-400 mr-2">02.</span>
-                  Mandatory Labelling Particulars
+                <dt className="type-body font-semibold text-[var(--ink-primary)]">
+                  Mandatory label declarations
                 </dt>
-                <dd className="mt-1.5 text-[15px] text-stone-800 dark:text-stone-200 leading-[1.78] max-w-[60ch]">
+                <dd className="mt-1 type-body text-[var(--ink-secondary)] max-w-[60ch]">
                   <RegulationLinkedText
-                    text="Verifies statement of identity (Regulation 4(1)), full factory address (Regulation 7(1)), metric net content (Regulation 6(1)), batch number (Regulation 8), date markings (Regulation 9(1)), storage conditions (Regulation 10), and NAFDAC Reg. No. (Regulation 12)."
+                    text="Audits product identity (Regulation 4(1)), factory address (Regulation 7(1)), metric net content (Regulation 6(1)), batch number (Regulation 8), date markings (Regulation 9(1)), storage instructions (Regulation 10), and registration space (Regulation 12)."
                     onSelectRegulation={onSelectRegulation}
                   />
                 </dd>
               </div>
               <div className="py-4">
-                <dt className="text-[15.5px] font-semibold text-stone-950 dark:text-stone-50">
-                  <span className="font-editorial text-[#0B4533] dark:text-emerald-400 mr-2">03.</span>
-                  Ingredients &amp; Special Provisions
+                <dt className="type-body font-semibold text-[var(--ink-primary)]">
+                  Ingredients and mandatory cautions
                 </dt>
-                <dd className="mt-1.5 text-[15px] text-stone-800 dark:text-stone-200 leading-[1.78] max-w-[60ch]">
+                <dd className="mt-1 type-body text-[var(--ink-secondary)] max-w-[60ch]">
                   <RegulationLinkedText
-                    text="Reviews descending ingredient lists and hypersensitivity alerts (Regulation 5) plus Second Schedule cautions for hair dyes, aerosols, and bath products."
+                    text="Reviews descending ingredient disclosures and hypersensitivity warnings (Regulation 5) alongside Second Schedule cautions for hair dyes, pressurized aerosols, and bath preparations."
                     onSelectRegulation={onSelectRegulation}
                   />
                 </dd>
               </div>
-              <div className="py-4 last:pb-1">
-                <dt className="text-[15.5px] font-semibold text-stone-950 dark:text-stone-50">
-                  <span className="font-editorial text-[#0B4533] dark:text-emerald-400 mr-2">04.</span>
-                  Typography &amp; Legibility Audit
+              <div className="py-4">
+                <dt className="type-body font-semibold text-[var(--ink-primary)]">
+                  Legibility and English language clarity
                 </dt>
-                <dd className="mt-1.5 text-[15px] text-stone-800 dark:text-stone-200 leading-[1.78] max-w-[60ch]">
+                <dd className="mt-1 type-body text-[var(--ink-secondary)] max-w-[60ch]">
                   <RegulationLinkedText
-                    text="Detects spelling errors (Regulation 3(1)), missing unit symbols (°C, mL, g), English language compliance (Regulation 3(12)), and background contrast issues (Regulation 3(2))."
+                    text="Flags spelling errors (Regulation 3(1)), missing metric unit symbols, English translation gaps (Regulation 3(12)), and low-contrast artwork panels (Regulation 3(2))."
                     onSelectRegulation={onSelectRegulation}
                   />
                 </dd>
@@ -415,32 +414,32 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
           </section>
 
           {recentAnalyses.length > 0 && (
-            <section className="bg-white dark:bg-[#1B1A18] border border-stone-200/90 dark:border-stone-800 rounded-2xl p-6 sm:p-7">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-stone-950 dark:text-stone-50 tracking-tight">
-                  Recent Vetting Reports
+            <section aria-labelledby="recent-reports-heading" className="pt-2">
+              <div className="flex items-baseline justify-between pb-3.5 border-b border-[var(--border-subtle)]">
+                <h2 id="recent-reports-heading" className="text-[var(--ink-primary)]">
+                  Recent inspections
                 </h2>
                 <button
                   type="button"
                   onClick={onViewAllHistory}
-                  className="text-[13.5px] font-semibold text-[#0B4533] dark:text-emerald-400 hover:underline whitespace-nowrap"
+                  className="type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap"
                 >
-                  View archive
+                  Open archive
                 </button>
               </div>
-              <div className="divide-y divide-stone-200/90 dark:divide-stone-800">
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {recentAnalyses.slice(0, 4).map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => onOpenAnalysis(item.id)}
-                    className="w-full py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-4 text-left hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400 rounded-sm"
+                    className="w-full py-3.5 flex items-center justify-between gap-4 text-left group transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
                   >
                     <div className="min-w-0">
-                      <p className="text-[15px] font-semibold text-stone-950 dark:text-stone-50 truncate">
+                      <p className="type-body font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent-ink)] transition-colors duration-150 truncate">
                         {item.product_name}
                       </p>
-                      <p className="text-[13.5px] text-stone-700 dark:text-stone-300 mt-0.5 tabular-nums">
+                      <p className="type-sm text-[var(--ink-muted)] mt-0.5 tabular-nums">
                         {item.issues_count} {item.issues_count === 1 ? 'finding' : 'findings'} ·{' '}
                         {new Date(item.updated_at || item.created_at).toLocaleDateString(undefined, {
                           month: 'short',
@@ -449,10 +448,10 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                       </p>
                     </div>
                     <span
-                      className={`text-[13.5px] font-semibold whitespace-nowrap shrink-0 ${
+                      className={`type-sm font-semibold whitespace-nowrap shrink-0 ${
                         item.compliance_status === 'Compliant'
-                          ? 'text-emerald-800 dark:text-emerald-400'
-                          : 'text-rose-700 dark:text-rose-400'
+                          ? 'text-[var(--status-ok-ink)]'
+                          : 'text-[var(--status-err-ink)]'
                       }`}
                     >
                       {item.compliance_status}
@@ -462,7 +461,7 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
               </div>
             </section>
           )}
-        </div>
+        </aside>
       </div>
     </div>
   );

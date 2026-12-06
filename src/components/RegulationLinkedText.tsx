@@ -16,7 +16,7 @@ function normalizeCitation(raw: string): string {
 export const RegulationLinkedText: React.FC<RegulationLinkedTextProps> = ({
   text,
   onSelectRegulation,
-  linkClassName = 'text-[#0B4533] dark:text-emerald-300 hover:text-[#062C20] dark:hover:text-emerald-200 underline decoration-[#0B4533]/40 dark:decoration-emerald-400/50 decoration-[1.5px] underline-offset-[3px] font-semibold cursor-pointer',
+  linkClassName = 'text-[var(--accent-ink)] hover:text-[var(--ink-primary)] underline decoration-[var(--accent-primary)]/45 dark:decoration-emerald-400/50 decoration-[1.5px] underline-offset-[3px] font-semibold tabular-nums cursor-pointer',
 }) => {
   const parts = text.split(REGULATION_REGEX);
 
@@ -28,15 +28,23 @@ export const RegulationLinkedText: React.FC<RegulationLinkedTextProps> = ({
             part
           )
         ) {
+          const normalized = normalizeCitation(part);
           return (
-            <button
+            <span
               key={`${part}-${idx}`}
-              type="button"
-              onClick={() => onSelectRegulation(normalizeCitation(part))}
-              className={`inline font-mono text-[0.9em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4533] dark:focus-visible:ring-emerald-400 rounded-sm ${linkClassName}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelectRegulation(normalized)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectRegulation(normalized);
+                }
+              }}
+              className={`inline whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs ${linkClassName}`}
             >
               {part}
-            </button>
+            </span>
           );
         }
         return <React.Fragment key={idx}>{part}</React.Fragment>;

@@ -287,7 +287,7 @@ export function detectCrossReferences(
 export function formatVerbatimCitation(reg: RegulationRecord): string {
   return [
     `Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79 of 2021)`,
-    `${reg.section_number} — ${reg.topic}`,
+    `${reg.section_number}: ${reg.topic}`,
     '',
     reg.rule_text,
   ].join('\n');
