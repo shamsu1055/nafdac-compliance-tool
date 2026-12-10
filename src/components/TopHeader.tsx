@@ -40,7 +40,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       const y = window.scrollY;
       setIsScrolled(y > 8);
       if (isInspectorCoverView) {
-        setIsCoverCleared(y >= window.innerHeight * 0.65);
+        const workbench = document.getElementById('vetting-workbench');
+        if (workbench) {
+          setIsCoverCleared(workbench.getBoundingClientRect().top <= 110);
+        } else {
+          setIsCoverCleared(y >= window.innerHeight * 1.15);
+        }
       } else {
         setIsCoverCleared(true);
       }
