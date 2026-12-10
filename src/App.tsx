@@ -12,6 +12,7 @@ import { AdvisoryReportView } from './components/AdvisoryReportView.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
 import { InspectorView } from './components/InspectorView.tsx';
 import { IngredientModal, IssueEditorModal, RegulationModal } from './components/Modals.tsx';
+import { ParallaxCover } from './components/ParallaxCover.tsx';
 import { RegulationsLibraryView } from './components/RegulationsLibraryView.tsx';
 import { ResultsView } from './components/ResultsView.tsx';
 import { type AppView, TopHeader } from './components/TopHeader.tsx';
@@ -19,9 +20,9 @@ import { type AppView, TopHeader } from './components/TopHeader.tsx';
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>('inspector');
 
-  // Theme state synced with <html class="dark">
+  // Theme state synced with <html class="dark"> (Sovereign Emerald-Obsidian dark default)
   const [isDark, setIsDark] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true
   );
 
   // Upload & analysis state
@@ -163,11 +164,49 @@ export default function App() {
     }
   };
 
+  const scrollToWorkbench = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const el = document.getElementById('vetting-workbench');
+    if (el) {
+      el.scrollIntoView({ behavior, block: 'start' });
+    }
+  }, []);
+
+  const handleBrandClick = useCallback(() => {
+    if (activeView === 'inspector') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setActiveView('inspector');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [activeView]);
+
+  const handleSelectView = useCallback(
+    (view: AppView) => {
+      if (view === 'inspector') {
+        if (activeView === 'inspector') {
+          scrollToWorkbench('smooth');
+          return;
+        }
+        setActiveView('inspector');
+        window.requestAnimationFrame(() => {
+          scrollToWorkbench('auto');
+        });
+        return;
+      }
+      setActiveView(view);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [activeView, scrollToWorkbench]
+  );
+
   const handleStartNewInspection = () => {
     setSelectedFile(null);
     setAnalyzeError(null);
     setActiveAnalysis(null);
     setActiveView('inspector');
+    window.requestAnimationFrame(() => {
+      scrollToWorkbench('smooth');
+    });
   };
 
   const handleSubmitAnalysis = async () => {
@@ -197,6 +236,7 @@ export default function App() {
 
       setActiveAnalysis(data as ComplianceAnalysis);
       setActiveView('results');
+      window.scrollTo({ top: 0, behavior: 'auto' });
       fetchHistory();
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -230,6 +270,7 @@ export default function App() {
       setSelectedFile(null);
       setActiveAnalysis(data as ComplianceAnalysis);
       setActiveView('results');
+      window.scrollTo({ top: 0, behavior: 'auto' });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to open saved analysis.');
     }
@@ -350,20 +391,32 @@ export default function App() {
         hasActiveAnalysis={Boolean(activeAnalysis)}
         historyCount={historyList.length}
         isDark={isDark}
-        onSelectView={(view) => {
-          if (view === 'inspector' && activeAnalysis && activeView !== 'inspector') {
-            setActiveView('inspector');
-          } else {
-            setActiveView(view);
-          }
-        }}
+        onBrandClick={handleBrandClick}
+        onSelectView={handleSelectView}
         onStartNewInspection={handleStartNewInspection}
-        onOpenAdvisory={() => setActiveView('advisory')}
+        onOpenAdvisory={() => {
+          setActiveView('advisory');
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }}
         onToggleTheme={handleToggleTheme}
       />
 
+      {activeView === 'inspector' && (
+        <ParallaxCover
+          onStartVetting={() => scrollToWorkbench('smooth')}
+          onSelectRegulation={setSelectedRegulation}
+        />
+      )}
+
       {/* Workspace Viewport */}
-      <main className="flex-1 w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10">
+      <main
+        id="vetting-workbench"
+        className={`flex-1 w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 ${
+          activeView === 'inspector'
+            ? 'scroll-mt-[68px] pt-10 sm:pt-14 pb-12 sm:pb-16'
+            : 'py-8 sm:py-10'
+        }`}
+      >
           {activeView === 'inspector' && (
             <InspectorView
               selectedFile={selectedFile}
@@ -377,7 +430,7 @@ export default function App() {
               onSubmitAnalysis={handleSubmitAnalysis}
               onCancelAnalysis={handleCancelAnalysis}
               onOpenAnalysis={handleOpenSavedAnalysis}
-              onViewAllHistory={() => setActiveView('history')}
+              onViewAllHistory={() => handleSelectView('history')}
               onSelectRegulation={setSelectedRegulation}
               onClearError={() => setAnalyzeError(null)}
               onRefreshUsage={fetchUsage}
@@ -404,7 +457,10 @@ export default function App() {
           {activeView === 'advisory' && activeAnalysis && (
             <AdvisoryReportView
               analysis={activeAnalysis}
-              onBack={() => setActiveView('results')}
+              onBack={() => {
+                setActiveView('results');
+                window.scrollTo({ top: 0, behavior: 'auto' });
+              }}
             />
           )}
 
@@ -448,6 +504,7 @@ export default function App() {
             setSelectedRegulation(null);
             setGazetteFocusSection(section);
             setActiveView('regulations');
+            window.scrollTo({ top: 0, behavior: 'auto' });
           }}
         />
       )}

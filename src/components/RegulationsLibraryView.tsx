@@ -503,238 +503,244 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
       : 'type-body';
 
   return (
-    <div className="space-y-7">
-      {/* Direct Gazette Masthead & Search Studio */}
-      <header className="pb-6 border-b border-[var(--border-subtle)] space-y-5">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <h1 className="text-[var(--ink-primary)]">
-              Cosmetics Products Labelling Regulations, 2021
-            </h1>
-            <p className="mt-2 type-sm tabular-nums text-[var(--ink-muted)]">
-              Official Gazette · S.I. No. 79 of 2021 · {regulations.length} verbatim provisions across 22 Regulations and 2 Schedules
-            </p>
-          </div>
-
-          {/* Reading Controls */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!isSearching && filteredChapters.length > 0 && (
-              <button
-                type="button"
-                onClick={handleToggleExpandAll}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150 whitespace-nowrap shrink-0"
-              >
-                {allCollapsed ? (
-                  <>
-                    <ChevronsUpDown className="w-4 h-4" />
-                    <span>Expand all</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronsDownUp className="w-4 h-4" />
-                    <span>Collapse all</span>
-                  </>
-                )}
-              </button>
-            )}
-
-            <div
-              className="inline-flex items-center p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
-              role="group"
-              aria-label="Reading text size"
-            >
-              <button
-                type="button"
-                onClick={() => handleChangeTextScale('standard')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 ${
-                  textScale === 'standard'
-                    ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <Type className="w-3.5 h-3.5" />
-                <span>Standard</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeTextScale('large')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 ${
-                  textScale === 'large'
-                    ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <Type className="w-4 h-4" />
-                <span>Large</span>
-              </button>
+    <div className="space-y-8">
+      {/* Architectural Gazette Masthead & Search Studio */}
+      <header className="relative overflow-hidden bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-emerald-950/[0.07] to-transparent dark:from-emerald-900/25"
+        />
+        <div className="relative z-10 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <h1 className="text-[var(--ink-primary)]">
+                Cosmetics Products Labelling Regulations, 2021
+              </h1>
+              <p className="mt-2.5 type-sm tabular-nums text-[var(--ink-muted)]">
+                Official Gazette · S.I. No. 79 of 2021 · {regulations.length} verbatim provisions across 22 Regulations and 2 Schedules
+              </p>
             </div>
-          </div>
-        </div>
 
-        {/* Search Input + Match Navigator + Connected Section Filter */}
-        <div className="space-y-3.5">
-          <div className="flex flex-col md:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && search) {
-                    e.preventDefault();
-                    setSearch('');
-                  } else if (e.key === 'Enter' && isSearching && matchLayout.totalMatches > 0) {
-                    e.preventDefault();
-                    handleStepMatch(e.shiftKey ? -1 : 1);
-                  }
-                }}
-                placeholder='Search keywords or exact phrases (e.g. "net content", expiry, hair dyes)...'
-                aria-label="Search NAFDAC Cosmetics Labelling Regulations"
-                className="w-full pl-10 pr-28 py-2.5 type-body rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
-              />
-
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearch('');
-                      searchInputRef.current?.focus();
-                    }}
-                    aria-label="Clear search"
-                    className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-
+            {/* Reading Controls */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isSearching && filteredChapters.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setWholeWord((w) => !w)}
-                  aria-pressed={wholeWord}
-                  title="Match whole words only"
-                  className={`px-2.5 py-1 rounded-md type-sm font-medium border transition-colors duration-150 whitespace-nowrap shrink-0 ${
-                    wholeWord
-                      ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
-                      : 'bg-[var(--surface-page)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
-                  }`}
+                  onClick={handleToggleExpandAll}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
-                  Exact
-                </button>
-              </div>
-            </div>
-
-            {isSearching && (
-              <div className="flex items-center justify-between md:justify-start gap-2.5 px-3.5 py-2 rounded-lg bg-[var(--surface-sheet)] border border-[var(--border-subtle)] shrink-0">
-                <span className="type-sm tabular-nums text-[var(--ink-secondary)] whitespace-nowrap">
-                  {matchLayout.totalMatches > 0 ? (
+                  {allCollapsed ? (
                     <>
-                      <strong className="text-[var(--accent-ink)] font-semibold">
-                        {activeMatchIndex + 1}
-                      </strong>
-                      <span className="text-[var(--ink-muted)]"> / </span>
-                      {matchLayout.totalMatches}{' '}
-                      {matchLayout.totalMatches === 1 ? 'match' : 'matches'}
+                      <ChevronsUpDown className="w-4 h-4" />
+                      <span>Expand all</span>
                     </>
                   ) : (
-                    '0 matches'
+                    <>
+                      <ChevronsDownUp className="w-4 h-4" />
+                      <span>Collapse all</span>
+                    </>
                   )}
-                </span>
+                </button>
+              )}
 
-                <div className="flex items-center gap-1 border-l border-[var(--border-subtle)] pl-2">
-                  <button
-                    type="button"
-                    disabled={matchLayout.totalMatches === 0}
-                    onClick={() => handleStepMatch(-1)}
-                    aria-label="Previous match"
-                    title="Previous match (Shift+Enter)"
-                    className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150"
-                  >
-                    <ChevronUp className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={matchLayout.totalMatches === 0}
-                    onClick={() => handleStepMatch(1)}
-                    aria-label="Next match"
-                    title="Next match (Enter)"
-                    className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150"
-                  >
-                    <ChevronDown className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Connected Segmented Filter & Inline Topic Index */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div
-              className="inline-flex flex-wrap p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] self-start"
-              role="group"
-              aria-label="Filter regulations by section group"
-            >
-              {filterTabs.map((tab) => (
+              <div
+                className="inline-flex items-center p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
+                role="group"
+                aria-label="Reading text size"
+              >
                 <button
-                  key={tab.id}
                   type="button"
-                  onClick={() => setSectionGroup(tab.id)}
-                  className={`px-3 py-1.5 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums ${
-                    sectionGroup === tab.id
+                  onClick={() => handleChangeTextScale('standard')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    textScale === 'standard'
                       ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  {tab.label}
-                  {typeof tab.count === 'number' && (
-                    <span className="ml-1.5 text-[var(--ink-muted)] font-normal">
-                      ({tab.count})
-                    </span>
-                  )}
+                  <Type className="w-3.5 h-3.5" />
+                  <span>Standard</span>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => handleChangeTextScale('large')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    textScale === 'large'
+                      ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Type className="w-4 h-4" />
+                  <span>Large</span>
+                </button>
+              </div>
             </div>
+          </div>
 
-            {isSearching ? (
-              <p className="type-sm text-[var(--ink-muted)] tabular-nums">
-                Showing <strong className="text-[var(--ink-primary)] font-semibold">{visibleProvisionCount}</strong>{' '}
-                {visibleProvisionCount === 1 ? 'provision' : 'provisions'} across{' '}
-                <strong className="text-[var(--ink-primary)] font-semibold">{filteredChapters.length}</strong>{' '}
-                {filteredChapters.length === 1 ? 'section' : 'sections'}
-              </p>
-            ) : (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 type-sm">
-                <span className="text-[var(--ink-muted)]">Common lookups:</span>
-                {QUICK_TOPICS.map((topic, index) => (
-                  <React.Fragment key={topic}>
-                    {index > 0 && (
-                      <span aria-hidden="true" className="text-[var(--border-strong)]">
-                        ·
-                      </span>
-                    )}
+          {/* Search Input + Match Stepper + Connected Section Filter */}
+          <div className="pt-5 border-t border-[var(--border-subtle)] space-y-4">
+            <div className="flex flex-col md:flex-row gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && search) {
+                      e.preventDefault();
+                      setSearch('');
+                    } else if (e.key === 'Enter' && isSearching && matchLayout.totalMatches > 0) {
+                      e.preventDefault();
+                      handleStepMatch(e.shiftKey ? -1 : 1);
+                    }
+                  }}
+                  placeholder='Search keywords or exact phrases (e.g. "net content", expiry, hair dyes)...'
+                  aria-label="Search NAFDAC Cosmetics Labelling Regulations"
+                  className="w-full pl-10 pr-28 py-2.5 type-body rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
+                />
+
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                  {search && (
                     <button
                       type="button"
                       onClick={() => {
-                        setSearch(topic);
-                        if (sectionGroup === 'Bookmarked') setSectionGroup('All');
+                        setSearch('');
+                        searchInputRef.current?.focus();
                       }}
-                      className="text-[var(--ink-secondary)] hover:text-[var(--accent-ink)] hover:underline underline-offset-4 font-medium transition-colors duration-150 whitespace-nowrap"
+                      aria-label="Clear search"
+                      className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                     >
-                      {topic}
+                      <X className="w-4 h-4" />
                     </button>
-                  </React.Fragment>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setWholeWord((w) => !w)}
+                    aria-pressed={wholeWord}
+                    title="Match whole words only"
+                    className={`px-2.5 py-1 rounded-md type-sm font-medium border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                      wholeWord
+                        ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                        : 'bg-[var(--surface-sheet)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    Exact
+                  </button>
+                </div>
+              </div>
+
+              {isSearching && (
+                <div className="flex items-center justify-between md:justify-start gap-2.5 px-3.5 py-2 rounded-lg bg-[var(--surface-page)] border border-[var(--border-subtle)] shrink-0">
+                  <span className="type-sm tabular-nums text-[var(--ink-secondary)] whitespace-nowrap">
+                    {matchLayout.totalMatches > 0 ? (
+                      <>
+                        <strong className="text-[var(--accent-ink)] font-semibold">
+                          {activeMatchIndex + 1}
+                        </strong>
+                        <span className="text-[var(--ink-muted)]"> / </span>
+                        {matchLayout.totalMatches}{' '}
+                        {matchLayout.totalMatches === 1 ? 'match' : 'matches'}
+                      </>
+                    ) : (
+                      '0 matches'
+                    )}
+                  </span>
+
+                  <div className="flex items-center gap-1 border-l border-[var(--border-subtle)] pl-2">
+                    <button
+                      type="button"
+                      disabled={matchLayout.totalMatches === 0}
+                      onClick={() => handleStepMatch(-1)}
+                      aria-label="Previous match"
+                      title="Previous match (Shift+Enter)"
+                      className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    >
+                      <ChevronUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={matchLayout.totalMatches === 0}
+                      onClick={() => handleStepMatch(1)}
+                      aria-label="Next match"
+                      title="Next match (Enter)"
+                      className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Single-Row Segmented Filter & Inline Common Lookups Index */}
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+              <div
+                className="inline-flex flex-wrap sm:flex-nowrap max-w-full shrink-0 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] self-start"
+                role="group"
+                aria-label="Filter regulations by section group"
+              >
+                {filterTabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSectionGroup(tab.id)}
+                    className={`px-3 py-1.5 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                      sectionGroup === tab.id
+                        ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {tab.label}
+                    {typeof tab.count === 'number' && (
+                      <span className="ml-1.5 text-[var(--ink-muted)] font-normal">
+                        ({tab.count})
+                      </span>
+                    )}
+                  </button>
                 ))}
               </div>
-            )}
+
+              {isSearching ? (
+                <p className="type-sm text-[var(--ink-muted)] tabular-nums min-w-0">
+                  Showing <strong className="text-[var(--ink-primary)] font-semibold">{visibleProvisionCount}</strong>{' '}
+                  {visibleProvisionCount === 1 ? 'provision' : 'provisions'} across{' '}
+                  <strong className="text-[var(--ink-primary)] font-semibold">{filteredChapters.length}</strong>{' '}
+                  {filteredChapters.length === 1 ? 'section' : 'sections'}
+                </p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 type-sm min-w-0">
+                  <span className="text-[var(--ink-muted)]">Common lookups:</span>
+                  {QUICK_TOPICS.map((topic, index) => (
+                    <React.Fragment key={topic}>
+                      {index > 0 && (
+                        <span aria-hidden="true" className="text-[var(--border-strong)]">
+                          ·
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch(topic);
+                          if (sectionGroup === 'Bookmarked') setSectionGroup('All');
+                        }}
+                        className="text-[var(--ink-secondary)] hover:text-[var(--accent-ink)] hover:underline underline-offset-4 font-medium transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
+                      >
+                        {topic}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
       {/* Mobile Section Jumper (< lg) */}
       {!loading && filteredChapters.length > 0 && (
-        <div className="lg:hidden flex items-center gap-2.5">
+        <div className="lg:hidden flex items-center gap-2.5 min-w-0 w-full">
           <List className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
           <label htmlFor="mobile-gazette-jump" className="sr-only">
             Jump to Gazette section
@@ -743,7 +749,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
             id="mobile-gazette-jump"
             value={activeChapterId || filteredChapters[0]?.id || ''}
             onChange={(e) => jumpToTarget(e.target.value)}
-            className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] px-3.5 py-2.5 type-sm text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+            className="flex-1 min-w-0 w-full max-w-full truncate rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] px-3.5 py-2.5 type-sm text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
           >
             {filteredChapters.map((ch) => (
               <option key={ch.id} value={ch.id}>
@@ -762,7 +768,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
           className="hidden lg:block lg:col-span-4 xl:col-span-3 sticky top-24"
         >
           <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/55 flex items-baseline justify-between gap-2">
+            <div className="px-4 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 flex items-baseline justify-between gap-2">
               <h2 className="type-body font-semibold text-[var(--ink-primary)]">
                 Gazette contents
               </h2>
@@ -791,15 +797,25 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                       key={ch.id}
                       type="button"
                       onClick={() => jumpToTarget(ch.id)}
-                      className={`w-full text-left px-3 py-2 rounded-lg transition-colors duration-150 flex items-baseline justify-between gap-2 type-sm ${
+                      className={`relative w-full text-left pl-3.5 pr-3 py-2 rounded-lg transition-colors duration-150 flex items-baseline justify-between gap-2 type-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                         isActive
                           ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold'
-                          : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]'
+                          : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)]'
                       }`}
                     >
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)]"
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <span className="block truncate">
-                          <span className="tabular-nums text-[var(--ink-muted)] mr-1.5">
+                          <span
+                            className={`tabular-nums mr-1.5 ${
+                              isActive ? 'text-[var(--accent-ink)]' : 'text-[var(--ink-muted)]'
+                            }`}
+                          >
                             {ch.shortCode}
                           </span>
                           {ch.title}
@@ -811,7 +827,11 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                           {chMatches}
                         </span>
                       ) : ch.provisions.length > 1 ? (
-                        <span className="tabular-nums text-[var(--ink-muted)] shrink-0">
+                        <span
+                          className={`tabular-nums shrink-0 ${
+                            isActive ? 'text-[var(--accent-ink)]' : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
                           {ch.provisions.length}
                         </span>
                       ) : null}
@@ -886,17 +906,17 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                       : 'border-[var(--border-subtle)]'
                   }`}
                 >
-                  {/* Chapter Header Starting Directly With H2 */}
+                  {/* Archival Folio Chapter Header Starting Directly With H2 */}
                   <button
                     type="button"
                     onClick={() => toggleChapter(chapter.id)}
                     aria-expanded={isExpanded}
-                    className={`w-full text-left px-6 sm:px-8 py-5 bg-[var(--surface-subtle)]/45 flex items-start justify-between gap-4 transition-colors duration-150 ${
+                    className={`w-full text-left px-6 sm:px-8 py-5 bg-[var(--surface-subtle)]/60 flex items-start justify-between gap-4 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)] ${
                       isExpanded ? 'border-b border-[var(--border-subtle)]' : ''
                     } ${isSearching ? 'cursor-default' : 'hover:bg-[var(--surface-subtle)]'}`}
                   >
                     <div className="min-w-0">
-                      <h2 className="text-[var(--ink-primary)]">
+                      <h2 className="font-gazette font-medium text-[var(--ink-primary)]">
                         <HighlightedText
                           text={chapter.title}
                           regex={highlightRegex}
@@ -1013,7 +1033,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                       ? `Remove bookmark for ${reg.section_number}`
                                       : `Bookmark ${reg.section_number}`
                                   }
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                                     isBookmarked
                                       ? 'text-[var(--accent-ink)] bg-[var(--accent-tint)]'
                                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]'
@@ -1031,7 +1051,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                   type="button"
                                   onClick={() => handleCopyCitation(reg)}
                                   title={`Copy verbatim citation for ${reg.section_number}`}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md type-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 whitespace-nowrap shrink-0"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md type-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                                 >
                                   {isCopied ? (
                                     <>
@@ -1064,7 +1084,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
                             {/* Statutory Cross-References */}
                             {crossRefs.length > 0 && (
-                              <div className="mt-4 pt-3.5 border-t border-[var(--border-subtle)]/70 flex flex-wrap items-center gap-x-4 gap-y-1.5 type-sm">
+                              <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-x-4 gap-y-1.5 type-sm">
                                 <span className="text-[var(--ink-muted)]">
                                   Referenced in this provision:
                                 </span>
@@ -1073,7 +1093,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                     key={ref.targetChapterId}
                                     type="button"
                                     onClick={() => jumpToTarget(ref.targetChapterId)}
-                                    className="inline-flex items-center gap-1 font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+                                    className="inline-flex items-center gap-1 font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
                                   >
                                     <span>{ref.label}</span>
                                     <ArrowRight className="w-3.5 h-3.5" />
@@ -1101,7 +1121,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-sheet)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                   <span>Back to top</span>

@@ -5,6 +5,7 @@ import type { ComplianceIssue, IssueSeverity, RegulationRecord } from '../../sha
 interface ModalShellProps {
   title: string;
   subtitle?: string;
+  serifTitle?: boolean;
   maxWidthClass?: string;
   onClose: () => void;
   children: React.ReactNode;
@@ -13,6 +14,7 @@ interface ModalShellProps {
 const ModalShell: React.FC<ModalShellProps> = ({
   title,
   subtitle,
+  serifTitle = false,
   maxWidthClass = 'max-w-2xl',
   onClose,
   children,
@@ -32,16 +34,24 @@ const ModalShell: React.FC<ModalShellProps> = ({
       aria-modal="true"
     >
       <div
-        className="fixed inset-0 bg-[#080E0C]/65 backdrop-blur-xs"
+        className="fixed inset-0 bg-[#050C09]/75 dark:bg-[#040A08]/82 backdrop-blur-xs"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
-        className={`relative z-10 w-full ${maxWidthClass} bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl shadow-xl overflow-hidden`}
+        className={`relative z-10 w-full ${maxWidthClass} bg-[var(--surface-sheet)] border border-[var(--border-strong)] rounded-xl shadow-2xl overflow-hidden`}
       >
-        <div className="px-6 py-5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/55 flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="text-[var(--ink-primary)]">
+        <div className="relative overflow-hidden px-6 py-5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 flex items-start justify-between gap-4">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-emerald-950/[0.06] to-transparent dark:from-emerald-900/20"
+          />
+          <div className="relative z-10 min-w-0">
+            <h2
+              className={`text-[var(--ink-primary)] ${
+                serifTitle ? 'font-gazette font-medium' : ''
+              }`}
+            >
               {title}
             </h2>
             {subtitle && (
@@ -54,7 +64,7 @@ const ModalShell: React.FC<ModalShellProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
+            className="relative z-10 p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             <X className="w-5 h-5" />
           </button>
@@ -114,6 +124,7 @@ export const RegulationModal: React.FC<RegulationModalProps> = ({
     <ModalShell
       title={regulation?.topic || section}
       subtitle={regulation?.section_number || section}
+      serifTitle
       onClose={onClose}
     >
       {loading ? (
@@ -127,7 +138,7 @@ export const RegulationModal: React.FC<RegulationModalProps> = ({
         </p>
       ) : (
         <div className="space-y-4">
-          <div className="p-5 sm:p-6 rounded-lg bg-[var(--surface-page)] border border-[var(--border-subtle)] max-h-[60vh] overflow-y-auto">
+          <div className="p-5 sm:p-6 rounded-lg bg-[var(--surface-canvas)] border border-[var(--border-subtle)] max-h-[60vh] overflow-y-auto">
             <p className="font-gazette type-body text-[var(--ink-primary)] max-w-[65ch] whitespace-pre-line">
               {regulation.rule_text}
             </p>
@@ -140,7 +151,7 @@ export const RegulationModal: React.FC<RegulationModalProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenInGazette(regulation.section_number)}
-                className="inline-flex items-center gap-1.5 type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
               >
                 <span>Open in Gazette</span>
                 <ArrowRight className="w-4 h-4" />
@@ -212,6 +223,7 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({
     <ModalShell
       title={ingredient}
       subtitle="Ingredient regulatory profile"
+      serifTitle
       maxWidthClass="max-w-lg"
       onClose={onClose}
     >
@@ -343,13 +355,13 @@ export const IssueEditorModal: React.FC<IssueEditorModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
+            className="px-4 py-2 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="px-5 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150"
+            className="px-5 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)]"
           >
             Save finding
           </button>

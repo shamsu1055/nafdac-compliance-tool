@@ -133,13 +133,13 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   const displayError = localError || errorMessage;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-9">
       {/* Direct Workspace Masthead */}
       <header className="pb-6 border-b border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="max-w-[65ch]">
-          <h1 className="text-[var(--ink-primary)]">
+          <h2 className="type-display font-medium text-[var(--ink-primary)]">
             Vet cosmetic labels against the 2021 Gazette
-          </h1>
+          </h2>
           <p className="mt-2.5 type-body text-[var(--ink-secondary)] max-w-[58ch]">
             Upload a packaging proof, dieline, or label photograph to inspect mandatory NAFDAC declarations, origin claims, and ingredient disclosures.
           </p>
@@ -155,7 +155,10 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
         <div className="lg:col-span-7 space-y-8">
           <section aria-labelledby="upload-stage-heading" className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4">
-              <h2 id="upload-stage-heading" className="text-[var(--ink-primary)]">
+              <h2
+                id="upload-stage-heading"
+                className="font-gazette type-heading font-medium tracking-[-0.015em] text-[var(--ink-primary)]"
+              >
                 Submit packaging artwork
               </h2>
               <span className="type-sm text-[var(--ink-muted)] tabular-nums">
@@ -188,12 +191,12 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
             )}
 
             {isAnalyzing ? (
-              <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
+              <div className="plinth-glow bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8 shadow-[0_18px_48px_-28px_rgba(0,0,0,0.45)] dark:shadow-[0_24px_56px_-26px_rgba(0,0,0,0.75)]">
                 <div className="flex flex-wrap items-start justify-between gap-4 pb-5 mb-6 border-b border-[var(--border-subtle)]">
                   <div className="flex items-start gap-3.5 min-w-0">
                     <Loader2 className="w-5 h-5 text-[var(--accent-ink)] animate-spin shrink-0 mt-1" />
                     <div className="min-w-0">
-                      <h3 className="text-[var(--ink-primary)]">
+                      <h3 className="font-gazette type-heading font-medium text-[var(--ink-primary)]">
                         Inspecting label against official Gazette provisions
                       </h3>
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 type-sm tabular-nums text-[var(--ink-muted)]">
@@ -248,8 +251,8 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                 </ol>
               </div>
             ) : (
-              <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
-                {/* Tactile Dieline Inspection Dropstage */}
+              <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden shadow-[0_18px_48px_-28px_rgba(0,0,0,0.35)] dark:shadow-[0_26px_60px_-28px_rgba(0,0,0,0.82)]">
+                {/* Tactile Basalt Plinth Dieline Inspection Dropstage */}
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -267,14 +270,28 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                     }
                   }}
                   aria-label="Upload product label file"
-                  className={`stage-frame px-6 sm:px-10 py-12 sm:py-14 text-center cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)] ${
+                  className={`stage-frame plinth-glow px-6 sm:px-10 py-12 sm:py-16 text-center cursor-pointer transition-[background-color,box-shadow] duration-200 ease-[var(--ease-snappy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)] ${
                     isDragging
-                      ? 'bg-[var(--accent-tint)]'
+                      ? 'bg-[var(--accent-tint)] shadow-[inset_0_0_0_1.5px_var(--accent-ink)]'
                       : selectedFile
-                      ? 'bg-[var(--surface-subtle)]/65 hover:bg-[var(--surface-subtle)]'
-                      : 'bg-[var(--surface-sheet)] hover:bg-[var(--surface-subtle)]/75'
+                      ? 'bg-[var(--surface-subtle)]/50 hover:bg-[var(--surface-subtle)]/80'
+                      : 'bg-[var(--surface-sheet)] hover:bg-[var(--surface-subtle)]/55'
                   }`}
                 >
+                  {/* Precision top-right and bottom-left dieline corner marks complementing .stage-frame */}
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute top-[14px] right-[14px] w-[14px] h-[14px] border-t-[1.5px] border-r-[1.5px] transition-colors duration-150 ${
+                      isDragging ? 'border-[var(--accent-ink)]' : 'border-[var(--border-strong)]'
+                    }`}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute bottom-[14px] left-[14px] w-[14px] h-[14px] border-b-[1.5px] border-l-[1.5px] transition-colors duration-150 ${
+                      isDragging ? 'border-[var(--accent-ink)]' : 'border-[var(--border-strong)]'
+                    }`}
+                  />
+
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -291,10 +308,10 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                             src={previewUrl}
                             alt="Selected product label preview"
                             referrerPolicy="no-referrer"
-                            className="max-h-64 max-w-full rounded-lg border border-[var(--border-subtle)] object-contain bg-[var(--surface-canvas)] p-2"
+                            className="max-h-64 max-w-full rounded-lg border border-[var(--border-strong)] object-contain bg-[var(--surface-canvas)] p-2.5"
                           />
                         ) : (
-                          <div className="w-36 h-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sheet)] flex flex-col items-center justify-center p-4">
+                          <div className="w-36 h-44 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-canvas)] flex flex-col items-center justify-center p-4">
                             <FileText className="w-9 h-9 text-[var(--accent-ink)] mb-2" />
                             <span className="type-sm font-semibold text-[var(--ink-secondary)]">
                               PDF proof
@@ -319,13 +336,21 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                     </div>
                   ) : (
                     <div className="flex flex-col items-center max-w-md mx-auto">
-                      <div className="w-12 h-12 rounded-xl bg-[var(--accent-tint)] text-[var(--accent-ink)] flex items-center justify-center mb-4">
+                      <div
+                        className={`w-12 h-12 rounded-lg border flex items-center justify-center mb-5 transition-colors duration-150 ${
+                          isDragging
+                            ? 'border-[var(--accent-ink)] bg-[var(--accent-primary)] text-white'
+                            : 'border-[var(--border-strong)] bg-[var(--surface-subtle)] text-[var(--accent-ink)]'
+                        }`}
+                      >
                         <Upload className="w-5 h-5" />
                       </div>
-                      <p className="type-heading font-semibold text-[var(--ink-primary)]">
-                        Drop label artwork here, or browse files
+                      <p className="font-gazette type-heading font-medium text-[var(--ink-primary)]">
+                        {isDragging
+                          ? 'Release packaging artwork to inspect'
+                          : 'Drop label artwork here, or browse files'}
                       </p>
-                      <p className="mt-1.5 type-body text-[var(--ink-secondary)]">
+                      <p className="mt-2 type-body text-[var(--ink-secondary)] max-w-[44ch]">
                         Provide a sharp front panel or full-wrap packaging proof for clause-by-clause review.
                       </p>
                     </div>
@@ -341,7 +366,7 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                     type="button"
                     disabled={!selectedFile || isAnalyzing}
                     onClick={onSubmitAnalysis}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg type-body font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:translate-y-px text-white transition-colors duration-150 whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg type-body font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:translate-y-px text-[#F5FAF7] border border-emerald-300/15 transition-[background-color,transform,opacity] duration-150 ease-[var(--ease-snappy)] whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)]"
                   >
                     <span>Start label vetting</span>
                     <ArrowRight className="w-4 h-4" />
@@ -362,7 +387,10 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
         {/* Right 5 Columns: Statutory Inspection Scope & Recent Inspections */}
         <aside className="lg:col-span-5 space-y-8 lg:pl-2">
           <section aria-labelledby="protocol-heading">
-            <h2 id="protocol-heading" className="text-[var(--ink-primary)] pb-3.5 border-b border-[var(--border-subtle)]">
+            <h2
+              id="protocol-heading"
+              className="font-gazette type-heading font-medium tracking-[-0.015em] text-[var(--ink-primary)] pb-3.5 border-b border-[var(--border-subtle)]"
+            >
               What each inspection verifies
             </h2>
             <dl className="divide-y divide-[var(--border-subtle)]">
@@ -416,7 +444,10 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
           {recentAnalyses.length > 0 && (
             <section aria-labelledby="recent-reports-heading" className="pt-2">
               <div className="flex items-baseline justify-between pb-3.5 border-b border-[var(--border-subtle)]">
-                <h2 id="recent-reports-heading" className="text-[var(--ink-primary)]">
+                <h2
+                  id="recent-reports-heading"
+                  className="font-gazette type-heading font-medium tracking-[-0.015em] text-[var(--ink-primary)]"
+                >
                   Recent inspections
                 </h2>
                 <button

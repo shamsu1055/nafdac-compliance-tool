@@ -109,16 +109,18 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[#080E0C]/95 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-50 flex flex-col bg-[#06100C]/95 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label={`Inspect label artwork for ${productName}`}
     >
       {/* Top Inspection Control Bar */}
-      <div className="px-4 sm:px-6 py-3.5 bg-[#0A100E] border-b border-[#21302A] flex flex-wrap items-center justify-between gap-4 text-[#EDF3F0] shrink-0">
+      <div className="px-4 sm:px-6 py-3.5 bg-[#081410] border-b border-[#1F382E] flex flex-wrap items-center justify-between gap-4 text-[#F2EFE8] shrink-0">
         <div className="min-w-0">
-          <p className="type-body font-semibold text-white truncate">{productName}</p>
-          <p className="type-sm text-[#8EA499] truncate">
+          <p className="font-gazette type-heading font-medium text-[#F2EFE8] truncate">
+            {productName}
+          </p>
+          <p className="type-sm text-[#8EA69B] truncate">
             {fileName || 'Submitted label artwork'}
             {!isPdf && ' · Scroll or use +/- to zoom · Drag to pan · Press R to rotate'}
           </p>
@@ -127,18 +129,18 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           {!isPdf ? (
             <>
-              <div className="inline-flex items-center rounded-lg bg-[#101815] border border-[#21302A] p-1">
+              <div className="inline-flex items-center rounded-lg bg-[#0E1E18] border border-[#1F382E] p-1">
                 <button
                   type="button"
                   onClick={handleZoomOut}
                   disabled={zoom <= ZOOM_STEPS[0]}
                   aria-label="Zoom out"
                   title="Zoom out (-)"
-                  className="p-1.5 rounded-md text-[#C4D1CA] hover:bg-[#16211D] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150"
+                  className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
                 >
                   <ZoomOut className="w-4 h-4" />
                 </button>
-                <span className="px-2.5 type-sm tabular-nums text-[#EDF3F0] min-w-[54px] text-center">
+                <span className="px-2.5 type-sm tabular-nums text-[#F2EFE8] min-w-[54px] text-center">
                   {Math.round(zoom * 100)}%
                 </span>
                 <button
@@ -147,7 +149,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                   disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
                   aria-label="Zoom in"
                   title="Zoom in (+)"
-                  className="p-1.5 rounded-md text-[#C4D1CA] hover:bg-[#16211D] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150"
+                  className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
                 >
                   <ZoomIn className="w-4 h-4" />
                 </button>
@@ -157,7 +159,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                 type="button"
                 onClick={() => setRotation((rot) => (rot + 90) % 360)}
                 title="Rotate 90 degrees clockwise (R)"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#101815] border border-[#21302A] type-sm font-medium text-[#C4D1CA] hover:bg-[#16211D] transition-colors duration-150 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0E1E18] border border-[#1F382E] hover:border-[#2F5244] type-sm font-medium text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
               >
                 <RotateCw className="w-4 h-4" />
                 <span className="hidden sm:inline">Rotate</span>
@@ -168,7 +170,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                   type="button"
                   onClick={handleReset}
                   title="Reset view (0)"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#101815] border border-[#21302A] type-sm font-medium text-[#C4D1CA] hover:bg-[#16211D] transition-colors duration-150 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0E1E18] border border-[#1F382E] hover:border-[#2F5244] type-sm font-medium text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span className="hidden sm:inline">Reset</span>
@@ -179,7 +181,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
             <a
               href={src}
               download={fileName || 'label-artwork.pdf'}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#101815] border border-[#21302A] type-sm font-medium text-[#C4D1CA] hover:bg-[#16211D] transition-colors duration-150 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0E1E18] border border-[#1F382E] hover:border-[#2F5244] type-sm font-medium text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
             >
               <ExternalLink className="w-4 h-4" />
               <span>Download PDF</span>
@@ -190,7 +192,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close artwork viewer"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-[#0B1612] hover:bg-[#EBF0ED] type-sm font-semibold transition-colors duration-150 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F2EFE8] text-[#081410] hover:bg-white type-sm font-semibold transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
           >
             <X className="w-4 h-4" />
             <span>Close</span>
@@ -220,7 +222,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
           <iframe
             src={src}
             title={`PDF label proof for ${productName}`}
-            className="w-full max-w-5xl h-full rounded-xl bg-white border border-[#21302A]"
+            className="w-full max-w-5xl h-full rounded-xl bg-white border border-[#1F382E]"
           />
         ) : (
           <img
@@ -238,7 +240,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
             style={{
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom}) rotate(${rotation}deg)`,
             }}
-            className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl transition-transform duration-150 ease-[var(--ease-snappy)]"
+            className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg border border-[#1F382E]/80 shadow-2xl transition-transform duration-150 ease-[var(--ease-snappy)]"
           />
         )}
       </div>

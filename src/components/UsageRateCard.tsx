@@ -108,7 +108,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
     ? 'bg-[var(--status-err-ink)]'
     : isLow
     ? 'bg-[var(--status-warn-ink)]'
-    : 'bg-[var(--accent-primary)] dark:bg-emerald-400';
+    : 'bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)]';
 
   const matchedPreset = DAILY_PRESETS.some((p) => p.value === Number(dailyInput))
     ? String(Number(dailyInput))
@@ -117,11 +117,14 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
   return (
     <section
       aria-labelledby="quota-card-heading"
-      className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-7"
+      className="plinth-glow bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-7"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
         <div>
-          <h2 id="quota-card-heading" className="text-[var(--ink-primary)]">
+          <h2
+            id="quota-card-heading"
+            className="font-gazette type-heading font-medium tracking-[-0.015em] text-[var(--ink-primary)]"
+          >
             Daily API quota and rate pace
           </h2>
           <p className="mt-1 type-sm tabular-nums text-[var(--ink-muted)]">
@@ -135,7 +138,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
             onClick={onRefresh}
             aria-label="Refresh usage counts"
             title="Refresh live counts"
-            className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
+            className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -146,7 +149,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
               setLimitError(null);
             }}
             aria-expanded={editingLimits}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] type-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-subtle)]/45 hover:bg-[var(--surface-subtle)] type-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>{editingLimits ? 'Close calibration' : 'Calibrate limits'}</span>
@@ -185,7 +188,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
                     setDailyInput(e.target.value);
                   }
                 }}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/60 px-3 py-2 type-sm text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+                className="w-full rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-canvas)] px-3 py-2 type-sm text-[var(--ink-primary)] transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
               >
                 {DAILY_PRESETS.map((preset) => (
                   <option key={preset.value} value={String(preset.value)}>
@@ -210,7 +213,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
                 max={100000}
                 value={dailyInput}
                 onChange={(e) => setDailyInput(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] px-3 py-2 type-sm tabular-nums text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+                className="w-full rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-canvas)] px-3 py-2 type-sm tabular-nums text-[var(--ink-primary)] transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
               />
             </div>
 
@@ -228,7 +231,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
                 max={2000}
                 value={rpmInput}
                 onChange={(e) => setRpmInput(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] px-3 py-2 type-sm tabular-nums text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+                className="w-full rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-canvas)] px-3 py-2 type-sm tabular-nums text-[var(--ink-primary)] transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
               />
             </div>
           </div>
@@ -302,7 +305,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
       {/* Daily Progress Bar */}
       <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2">
         <div
-          className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden"
+          className="h-1.5 w-full rounded-full bg-[var(--surface-canvas)] overflow-hidden"
           role="progressbar"
           aria-valuenow={usage.requests_today}
           aria-valuemin={0}

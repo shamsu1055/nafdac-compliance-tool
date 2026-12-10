@@ -7,7 +7,7 @@
 
   /* Exempt architectural display & brand lockup scale */
   --text-display: clamp(2rem, 3.3vw, 2.8rem);
-  --text-brand: 1.125rem;
+  --text-brand: 1.1875rem;
 
   /* Strict 3-size body scale (nothing below 13.5px) */
   --text-heading: 1.25rem;
@@ -18,6 +18,7 @@
 }
 
 :root {
+  color-scheme: light;
   --surface-page: #F4F7F5;
   --surface-sheet: #FFFFFF;
   --surface-subtle: #EBF0ED;
@@ -43,27 +44,28 @@
 }
 
 .dark {
-  --surface-page: #0A100E;
-  --surface-sheet: #101815;
-  --surface-subtle: #16211D;
-  --surface-canvas: #0D1412;
-  --border-subtle: #21302A;
-  --border-strong: #30463D;
-  --ink-primary: #EDF3F0;
-  --ink-secondary: #C4D1CA;
-  --ink-muted: #8EA499;
-  --accent-primary: #0E6E47;
-  --accent-hover: #128355;
-  --accent-tint: rgba(52, 211, 153, 0.13);
-  --accent-ink: #5EEAD4;
+  color-scheme: dark;
+  --surface-page: #081410;
+  --surface-sheet: #0E1E18;
+  --surface-subtle: #142921;
+  --surface-canvas: #0A1712;
+  --border-subtle: #1F382E;
+  --border-strong: #2F5244;
+  --ink-primary: #F2EFE8;
+  --ink-secondary: #C6D4CD;
+  --ink-muted: #8EA69B;
+  --accent-primary: #0F6A45;
+  --accent-hover: #148054;
+  --accent-tint: rgba(110, 231, 183, 0.12);
+  --accent-ink: #6EE7B7;
   --status-ok-bg: rgba(16, 185, 129, 0.14);
-  --status-ok-border: rgba(52, 211, 153, 0.32);
+  --status-ok-border: rgba(52, 211, 153, 0.34);
   --status-ok-ink: #6EE7B7;
   --status-err-bg: rgba(239, 68, 68, 0.14);
-  --status-err-border: rgba(248, 113, 113, 0.32);
+  --status-err-border: rgba(248, 113, 113, 0.34);
   --status-err-ink: #FCA5A5;
   --status-warn-bg: rgba(245, 158, 11, 0.14);
-  --status-warn-border: rgba(251, 191, 36, 0.32);
+  --status-warn-border: rgba(251, 191, 36, 0.34);
   --status-warn-ink: #FCD34D;
 }
 
@@ -146,6 +148,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Soft architectural top emerald studio wash (zero neon) */
+.plinth-glow {
+  background-image: radial-gradient(
+    80% 56% at 50% 0%,
+    rgba(9, 82, 52, 0.055) 0%,
+    transparent 74%
+  );
+}
+
+.dark .plinth-glow {
+  background-image: radial-gradient(
+    84% 58% at 50% 0%,
+    rgba(20, 128, 84, 0.17) 0%,
+    rgba(15, 106, 69, 0.06) 46%,
+    transparent 76%
+  );
+}
+
 /* Crisp architectural stage registration corners */
 .stage-frame {
   position: relative;
@@ -155,10 +175,11 @@
 .stage-frame::after {
   content: "";
   position: absolute;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   pointer-events: none;
   border-color: var(--border-strong);
+  transition: border-color 180ms var(--ease-snappy);
 }
 
 .stage-frame::before {

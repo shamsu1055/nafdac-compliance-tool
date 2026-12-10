@@ -16,7 +16,7 @@ function normalizeCitation(raw: string): string {
 export const RegulationLinkedText: React.FC<RegulationLinkedTextProps> = ({
   text,
   onSelectRegulation,
-  linkClassName = 'text-[var(--accent-ink)] hover:text-[var(--ink-primary)] underline decoration-[var(--accent-primary)]/45 dark:decoration-emerald-400/50 decoration-[1.5px] underline-offset-[3px] font-semibold tabular-nums cursor-pointer',
+  linkClassName = 'text-[var(--accent-ink)] hover:text-[var(--ink-primary)] underline decoration-[var(--accent-ink)]/55 hover:decoration-[var(--accent-ink)] decoration-[1.5px] underline-offset-[3px] font-semibold tabular-nums cursor-pointer',
 }) => {
   const parts = text.split(REGULATION_REGEX);
 
@@ -41,7 +41,7 @@ export const RegulationLinkedText: React.FC<RegulationLinkedTextProps> = ({
                   onSelectRegulation(normalized);
                 }
               }}
-              className={`inline whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs ${linkClassName}`}
+              className={`inline whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface-sheet)] rounded-xs ${linkClassName}`}
             >
               {part}
             </span>

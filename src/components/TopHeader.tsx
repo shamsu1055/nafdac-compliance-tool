@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Download, Menu, Moon, Plus, ShieldCheck, Sun, X } from 'lucide-react';
 
 export type AppView = 'inspector' | 'results' | 'advisory' | 'history' | 'regulations';
@@ -8,6 +8,7 @@ interface TopHeaderProps {
   hasActiveAnalysis: boolean;
   historyCount: number;
   isDark: boolean;
+  onBrandClick: () => void;
   onSelectView: (view: AppView) => void;
   onStartNewInspection: () => void;
   onOpenAdvisory: () => void;
@@ -19,23 +20,50 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   hasActiveAnalysis,
   historyCount,
   isDark,
+  onBrandClick,
   onSelectView,
   onStartNewInspection,
   onOpenAdvisory,
   onToggleTheme,
 }) => {
+  const headerRef = useRef<HTMLElement | null>(null);
   const [logoError, setLogoError] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [isCoverCleared, setIsCoverCleared] = useState(activeView !== 'inspector');
+
+  const isInspectorCoverView = activeView === 'inspector';
+  const isHidden = isInspectorCoverView && !isCoverCleared;
 
   useEffect(() => {
-    const onScroll = () => {
-      setIsScrolled(window.scrollY > 8);
+    const updateScrollState = () => {
+      const y = window.scrollY;
+      setIsScrolled(y > 8);
+      if (isInspectorCoverView) {
+        setIsCoverCleared(y >= window.innerHeight * 0.65);
+      } else {
+        setIsCoverCleared(true);
+      }
     };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    updateScrollState();
+    window.addEventListener('scroll', updateScrollState, { passive: true });
+    window.addEventListener('resize', updateScrollState, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateScrollState);
+      window.removeEventListener('resize', updateScrollState);
+    };
+  }, [isInspectorCoverView]);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    if (isHidden) {
+      el.setAttribute('inert', '');
+      setMobileMenuOpen(false);
+    } else {
+      el.removeAttribute('inert');
+    }
+  }, [isHidden]);
 
   const navItems: Array<{
     id: AppView;
@@ -62,21 +90,32 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     setMobileMenuOpen(false);
   };
 
+  const handleBrandAction = () => {
+    setMobileMenuOpen(false);
+    onBrandClick();
+  };
+
   const showResultsActions = activeView === 'results' && hasActiveAnalysis;
+
+  const positionAndVisibilityClass = isInspectorCoverView
+    ? isHidden
+      ? 'fixed top-0 inset-x-0 opacity-0 -translate-y-2 pointer-events-none bg-[var(--surface-sheet)]/94 backdrop-blur-md border-b border-[var(--border-subtle)]'
+      : 'fixed top-0 inset-x-0 opacity-100 translate-y-0 pointer-events-auto bg-[var(--surface-sheet)]/94 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-[0_12px_32px_-20px_rgba(0,0,0,0.65)]'
+    : isScrolled || mobileMenuOpen
+    ? 'sticky top-0 opacity-100 translate-y-0 bg-[var(--surface-sheet)]/95 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-2xs'
+    : 'sticky top-0 opacity-100 translate-y-0 bg-[var(--surface-page)] border-b border-[var(--border-subtle)]/80';
 
   return (
     <header
-      className={`sticky top-0 z-30 w-full no-print transition-colors duration-200 ease-[var(--ease-snappy)] ${
-        isScrolled || mobileMenuOpen
-          ? 'bg-[var(--surface-sheet)]/95 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-2xs'
-          : 'bg-[var(--surface-page)] border-b border-[var(--border-subtle)]/75'
-      }`}
+      ref={headerRef}
+      aria-hidden={isHidden || undefined}
+      className={`z-40 w-full no-print transition-[opacity,transform,background-color,border-color] duration-200 ease-[var(--ease-snappy)] ${positionAndVisibilityClass}`}
     >
       <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 h-[68px] flex items-center justify-between gap-6">
         {/* Brand Masthead Lockup */}
         <button
           type="button"
-          onClick={() => handleNavClick('inspector')}
+          onClick={handleBrandAction}
           className="flex items-center gap-3 text-left shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         >
           {!logoError ? (
@@ -92,8 +131,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
           )}
-          <span className="text-[length:var(--text-brand)] font-bold tracking-[-0.025em] text-[var(--ink-primary)] whitespace-nowrap shrink-0">
-            NAFDAC <span className="text-[var(--accent-ink)] font-semibold">· CHP Vetter</span>
+          <span className="font-gazette text-[length:var(--text-brand)] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] whitespace-nowrap shrink-0">
+            NAFDAC <span className="text-[var(--accent-ink)] font-normal">· CHP Vetter</span>
           </span>
         </button>
 
@@ -131,7 +170,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent-primary)] dark:bg-emerald-400"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)]"
                   />
                 )}
               </button>
@@ -171,7 +210,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             {isDark ? (
-              <Sun className="w-[18px] h-[18px] text-amber-400" />
+              <Sun className="w-[18px] h-[18px] text-[#E6D19E]" />
             ) : (
               <Moon className="w-[18px] h-[18px]" />
             )}
