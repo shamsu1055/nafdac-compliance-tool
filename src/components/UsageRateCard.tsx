@@ -81,12 +81,12 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
 
   if (loading && !usage) {
     return (
-      <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 animate-pulse">
-        <div className="h-5 w-48 bg-[var(--surface-subtle)] rounded mb-4" />
+      <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 animate-pulse">
+        <div className="h-5 w-48 bg-[var(--surface-subtle)] rounded-full mb-4" />
         <div className="grid grid-cols-3 gap-4">
-          <div className="h-12 bg-[var(--surface-subtle)] rounded-lg" />
-          <div className="h-12 bg-[var(--surface-subtle)] rounded-lg" />
-          <div className="h-12 bg-[var(--surface-subtle)] rounded-lg" />
+          <div className="h-12 bg-[var(--surface-subtle)] rounded-xl" />
+          <div className="h-12 bg-[var(--surface-subtle)] rounded-xl" />
+          <div className="h-12 bg-[var(--surface-subtle)] rounded-xl" />
         </div>
       </section>
     );
@@ -117,13 +117,13 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
   return (
     <section
       aria-labelledby="quota-card-heading"
-      className="plinth-glow bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-7"
+      className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 sm:p-7 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)]"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
         <div>
           <h2
             id="quota-card-heading"
-            className="font-gazette type-heading font-medium tracking-[-0.015em] text-[var(--ink-primary)]"
+            className="font-display-tight type-heading font-bold tracking-[-0.02em] text-[var(--ink-primary)]"
           >
             Daily API quota and rate pace
           </h2>
@@ -138,7 +138,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
             onClick={onRefresh}
             aria-label="Refresh usage counts"
             title="Refresh live counts"
-            className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="p-2 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -149,7 +149,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
               setLimitError(null);
             }}
             aria-expanded={editingLimits}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-subtle)]/45 hover:bg-[var(--surface-subtle)] type-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>{editingLimits ? 'Close calibration' : 'Calibrate limits'}</span>
@@ -240,14 +240,14 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
             <button
               type="button"
               onClick={() => setEditingLimits(false)}
-              className="px-3.5 py-1.5 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150"
+              className="px-4 py-1.5 rounded-full type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={savingLimits}
-              className="px-4 py-1.5 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 disabled:opacity-50"
+              className="px-4.5 py-1.5 rounded-full type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 disabled:opacity-50 cursor-pointer"
             >
               {savingLimits ? 'Saving...' : 'Save limits'}
             </button>
@@ -305,7 +305,7 @@ export const UsageRateCard: React.FC<UsageRateCardProps> = ({
       {/* Daily Progress Bar */}
       <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2">
         <div
-          className="h-1.5 w-full rounded-full bg-[var(--surface-canvas)] overflow-hidden"
+          className="h-2 w-full rounded-full bg-[var(--accent-tint)]/75 dark:bg-[var(--surface-canvas)] overflow-hidden"
           role="progressbar"
           aria-valuenow={usage.requests_today}
           aria-valuemin={0}

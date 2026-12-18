@@ -75,43 +75,45 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
   const headerBarClass =
     isScrolled || mobileMenuOpen
-      ? 'sticky top-0 bg-[var(--surface-sheet)]/95 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-2xs'
-      : 'sticky top-0 bg-[var(--surface-page)]/95 backdrop-blur-sm border-b border-[var(--border-subtle)]/80';
+      ? 'sticky top-0 bg-[var(--surface-sheet)]/94 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-[0_8px_24px_-18px_rgba(8,72,45,0.22)]'
+      : 'sticky top-0 bg-[var(--surface-page)]/92 backdrop-blur-sm border-b border-[var(--border-subtle)]/75';
 
   return (
     <header
       className={`z-40 w-full no-print transition-[background-color,border-color,box-shadow] duration-200 ease-[var(--ease-snappy)] ${headerBarClass}`}
     >
-      <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 h-[68px] flex items-center justify-between gap-6">
+      <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 h-[72px] grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] items-center gap-4">
         {/* Brand Masthead Lockup — returns smoothly to the studio landing cover */}
-        <button
-          type="button"
-          onClick={handleBrandAction}
-          title="Return to studio cover"
-          className="flex items-center gap-3 text-left shrink-0 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-        >
-          {!logoError ? (
-            <img
-              src="/static/nafdac-logo.png"
-              alt="NAFDAC Seal"
-              referrerPolicy="no-referrer"
-              onError={() => setLogoError(true)}
-              className="w-9 h-9 object-contain shrink-0"
-            />
-          ) : (
-            <div className="w-9 h-9 rounded-lg bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-          )}
-          <span className="font-gazette text-[length:var(--text-brand)] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] whitespace-nowrap shrink-0">
-            NAFDAC <span className="text-[var(--accent-ink)] font-normal">· CHP Vetter</span>
-          </span>
-        </button>
+        <div className="justify-self-start min-w-0">
+          <button
+            type="button"
+            onClick={handleBrandAction}
+            title="Return to studio cover"
+            className="flex items-center gap-2.5 text-left shrink-0 rounded-full pr-2 py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          >
+            {!logoError ? (
+              <img
+                src="/static/nafdac-logo.png"
+                alt="NAFDAC Seal"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoError(true)}
+                className="w-9 h-9 object-contain shrink-0"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-full bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+            )}
+            <span className="font-gazette text-[length:var(--text-brand)] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] whitespace-nowrap shrink-0">
+              NAFDAC <span className="text-[var(--accent-ink)] font-normal">· CHP Vetter</span>
+            </span>
+          </button>
+        </div>
 
-        {/* Single-Line Desktop Navigation */}
+        {/* Dead-Center Single-Line Desktop Navigation (mirrors landing hero bar) */}
         <nav
           aria-label="Main navigation"
-          className="hidden md:flex items-center gap-8 h-full"
+          className="hidden md:flex justify-self-center items-center gap-2"
         >
           {navItems.map((item) => {
             const active = isNavActive(item.id);
@@ -121,43 +123,35 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative h-full inline-flex items-center gap-1.5 type-sm transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-sm ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full type-sm transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   active
-                    ? 'font-semibold text-[var(--accent-ink)]'
-                    : 'font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold'
+                    : 'font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]/80'
                 }`}
               >
                 <span>{item.label}</span>
                 {typeof item.count === 'number' && item.count > 0 && (
                   <span
                     className={`tabular-nums ${
-                      active
-                        ? 'text-[var(--accent-ink)] font-semibold'
-                        : 'text-[var(--ink-muted)]'
+                      active ? 'text-[var(--accent-ink)] font-semibold' : 'text-[var(--ink-muted)]'
                     }`}
                   >
                     ({item.count})
                   </span>
-                )}
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)]"
-                  />
                 )}
               </button>
             );
           })}
         </nav>
 
-        {/* Contextual Actions & Quiet Theme Switch */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Contextual Pill Actions & Matching Mint/Dark Theme Pill */}
+        <div className="justify-self-end flex items-center gap-2 shrink-0">
           {showResultsActions && (
             <>
               <button
                 type="button"
                 onClick={onStartNewInspection}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
                 <Plus className="w-4 h-4" />
                 <span>New vetting</span>
@@ -165,7 +159,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdvisory}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
                 <Download className="w-4 h-4" />
                 <span className="hidden sm:inline">Export advisory</span>
@@ -177,14 +171,20 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           <button
             type="button"
             onClick={onToggleTheme}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            aria-label={isDark ? 'Switch to light studio theme' : 'Switch to dark emerald theme'}
+            title={isDark ? 'Switch to light studio theme' : 'Switch to dark emerald theme'}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             {isDark ? (
-              <Sun className="w-[18px] h-[18px] text-[#E6D19E]" />
+              <>
+                <Sun className="w-4 h-4 text-[#E6D19E]" />
+                <span className="hidden sm:inline">Mint</span>
+              </>
             ) : (
-              <Moon className="w-[18px] h-[18px]" />
+              <>
+                <Moon className="w-4 h-4 text-[var(--accent-ink)]" />
+                <span className="hidden sm:inline">Dark</span>
+              </>
             )}
           </button>
 
@@ -194,9 +194,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-expanded={mobileMenuOpen}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
         </div>
       </div>
@@ -216,7 +216,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   type="button"
                   onClick={() => handleNavClick(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg type-body transition-colors duration-150 text-left ${
+                  className={`w-full flex items-center justify-between px-4 py-2.5 rounded-full type-body transition-colors duration-150 text-left ${
                     active
                       ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold'
                       : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] font-medium'
@@ -239,7 +239,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   setMobileMenuOpen(false);
                   onStartNewInspection();
                 }}
-                className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-lg type-body font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 text-left"
+                className="w-full flex items-center gap-2 px-4 py-2.5 rounded-full type-body font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 text-left"
               >
                 <Plus className="w-4 h-4" />
                 <span>New vetting</span>

@@ -47,36 +47,39 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
   return (
     <div className="space-y-8">
-      <header className="relative overflow-hidden bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
+      <header className="relative overflow-hidden bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 sm:p-8 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.18)]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-emerald-950/[0.07] to-transparent dark:from-emerald-900/25"
+          className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#DAE7C7]/45 to-transparent dark:from-emerald-900/25"
         />
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-[var(--accent-tint)] text-[var(--accent-ink)] type-sm font-medium mb-3">
+              Saved Vetting Records
+            </span>
             <h1 className="text-[var(--ink-primary)]">
               Vetting archive
             </h1>
-            <p className="mt-2 type-body text-[var(--ink-secondary)] max-w-[60ch]">
+            <p className="mt-2 type-body text-[var(--ink-muted)] max-w-[60ch]">
               Reopen saved label inspections, refine regulatory findings, or export official NAFDAC advisories.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search products or files..."
                 aria-label="Search saved analyses"
-                className="w-60 sm:w-72 pl-10 pr-3.5 py-2 type-sm rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
+                className="w-60 sm:w-72 pl-10.5 pr-4 py-2 type-sm rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
               />
             </div>
 
             <div
-              className="inline-flex p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
+              className="inline-flex p-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
               role="group"
               aria-label="Filter by compliance status"
             >
@@ -85,7 +88,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   key={status}
                   type="button"
                   onClick={() => setStatusFilter(status)}
-                  className={`px-3 py-1.5 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                  className={`px-3.5 py-1.5 type-sm font-medium rounded-full transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     statusFilter === status
                       ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -99,36 +102,40 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         </div>
       </header>
 
-      <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+      <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)]">
         {loading ? (
           <div className="divide-y divide-[var(--border-subtle)]">
             {[1, 2, 3, 4].map((n) => (
               <div key={n} className="px-6 py-5 flex items-center justify-between animate-pulse">
-                <div className="h-4 bg-[var(--surface-subtle)] rounded w-52" />
-                <div className="h-4 bg-[var(--surface-subtle)] rounded w-28" />
+                <div className="h-4 bg-[var(--surface-subtle)] rounded-full w-52" />
+                <div className="h-4 bg-[var(--surface-subtle)] rounded-full w-28" />
               </div>
             ))}
           </div>
         ) : filtered.length === 0 ? (
           <div className="py-16 px-6 text-center">
-            <Clock className="w-8 h-8 text-[var(--ink-muted)] mx-auto mb-3.5" />
-            <h2 className="text-[var(--ink-primary)]">
+            <span className="w-12 h-12 rounded-full bg-[var(--accent-tint)] text-[var(--accent-ink)] inline-flex items-center justify-center mb-4">
+              <Clock className="w-5 h-5" />
+            </span>
+            <h2 className="font-display-tight font-bold text-[var(--ink-primary)]">
               {analyses.length === 0 ? 'No saved vetting reports yet' : 'No matching reports'}
             </h2>
-            <p className="mt-2 type-body text-[var(--ink-secondary)] max-w-[54ch] mx-auto">
+            <p className="mt-2 type-body text-[var(--ink-muted)] max-w-[54ch] mx-auto">
               {analyses.length === 0
                 ? 'Every product label you inspect is archived here so you can refine findings or print official advisories.'
                 : 'Adjust your search keyword or status filter to view other archived inspections.'}
             </p>
             {analyses.length === 0 && (
-              <button
-                type="button"
-                onClick={onNewInspection}
-                className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white type-body font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)]"
-              >
-                <FileSearch className="w-4 h-4" />
-                <span>Vet first label</span>
-              </button>
+              <div className="mt-6 inline-flex items-center justify-center rounded-full border-[1.6px] border-dashed border-[var(--accent-primary)]/70 p-[5px]">
+                <button
+                  type="button"
+                  onClick={onNewInspection}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white type-body font-semibold transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)]"
+                >
+                  <FileSearch className="w-4 h-4" />
+                  <span>Vet first label</span>
+                </button>
+              </div>
             )}
           </div>
         ) : (
@@ -156,13 +163,13 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   return (
                     <tr
                       key={item.id}
-                      className="hover:bg-[var(--surface-subtle)]/50 transition-colors duration-150"
+                      className="hover:bg-[var(--surface-page)]/85 transition-colors duration-150"
                     >
                       <td className="py-4 px-6">
                         <button
                           type="button"
                           onClick={() => onOpenAnalysis(item.id)}
-                          className="text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
+                          className="text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
                         >
                           <p className="font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent-ink)] transition-colors duration-150">
                             {item.product_name}
@@ -179,16 +186,16 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                       </td>
                       <td className="py-4 px-5 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1.5 type-sm font-semibold ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full type-sm font-semibold ${
                             isCompliant
-                              ? 'text-[var(--status-ok-ink)]'
-                              : 'text-[var(--status-err-ink)]'
+                              ? 'bg-[var(--status-ok-bg)] text-[var(--status-ok-ink)]'
+                              : 'bg-[var(--status-err-bg)] text-[var(--status-err-ink)]'
                           }`}
                         >
                           {isCompliant ? (
-                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                           ) : (
-                            <XCircle className="w-4 h-4 shrink-0" />
+                            <XCircle className="w-3.5 h-3.5 shrink-0" />
                           )}
                           <span>{item.compliance_status}</span>
                         </span>
@@ -205,24 +212,24 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                                 onDeleteAnalysis(item.id);
                                 setConfirmDeleteId(null);
                               }}
-                              className="px-3 py-1 rounded-lg bg-[var(--status-err-ink)] text-white font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--status-err-ink)]"
+                              className="px-3.5 py-1 rounded-full bg-[var(--status-err-ink)] text-white font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--status-err-ink)]"
                             >
                               Delete
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="px-3 py-1 rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                              className="px-3.5 py-1 rounded-full border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                             >
                               Cancel
                             </button>
                           </div>
                         ) : (
-                          <div className="inline-flex items-center gap-4">
+                          <div className="inline-flex items-center gap-3">
                             <button
                               type="button"
                               onClick={() => onOpenAnalysis(item.id)}
-                              className="type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
+                              className="px-3.5 py-1 rounded-full bg-[var(--accent-tint)]/75 hover:bg-[var(--accent-tint)] type-sm font-semibold text-[var(--accent-ink)] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                             >
                               Open
                             </button>
@@ -230,7 +237,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                               type="button"
                               onClick={() => setConfirmDeleteId(item.id)}
                               aria-label={`Delete ${item.product_name}`}
-                              className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--status-err-ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                              className="p-1.5 rounded-full text-[var(--ink-muted)] hover:text-[var(--status-err-ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>

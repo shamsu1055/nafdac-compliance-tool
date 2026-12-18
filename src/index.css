@@ -88,13 +88,12 @@
   }
 
   h1 {
-    font-family: var(--font-serif);
+    font-family: var(--font-display-tight);
     font-size: var(--text-display);
-    font-weight: 500;
-    line-height: 1.08;
-    letter-spacing: -0.025em;
+    font-weight: 700;
+    line-height: 1.06;
+    letter-spacing: -0.03em;
     text-wrap: balance;
-    font-optical-sizing: auto;
   }
 
   h2 {
@@ -229,12 +228,27 @@
   animation: ctaRingPulse 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes viewFadeEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.view-fade-enter {
+  animation: viewFadeEnter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .type-display {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-tight);
   font-size: var(--text-display);
-  line-height: 1.08;
-  letter-spacing: -0.025em;
-  font-optical-sizing: auto;
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
 }
 
 .type-heading {

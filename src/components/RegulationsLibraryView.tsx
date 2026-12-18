@@ -504,20 +504,23 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
 
   return (
     <div className="space-y-8">
-      {/* Architectural Gazette Masthead & Search Studio */}
-      <header className="relative overflow-hidden bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
+      {/* Soft Mint Studio Gazette Masthead & Search */}
+      <header className="relative overflow-hidden bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 sm:p-8 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.18)]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-emerald-950/[0.07] to-transparent dark:from-emerald-900/25"
+          className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#DAE7C7]/45 to-transparent dark:from-emerald-900/25"
         />
         <div className="relative z-10 space-y-6">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
+              <span className="inline-flex items-center px-3 py-1 rounded-full bg-[var(--accent-tint)] text-[var(--accent-ink)] type-sm font-medium mb-3">
+                Official Gazette · S.I. No. 79 of 2021
+              </span>
               <h1 className="text-[var(--ink-primary)]">
                 Cosmetics Products Labelling Regulations, 2021
               </h1>
-              <p className="mt-2.5 type-sm tabular-nums text-[var(--ink-muted)]">
-                Official Gazette · S.I. No. 79 of 2021 · {regulations.length} verbatim provisions across 22 Regulations and 2 Schedules
+              <p className="mt-2 type-sm tabular-nums text-[var(--ink-muted)]">
+                {regulations.length} verbatim provisions across 22 Regulations and 2 Schedules
               </p>
             </div>
 
@@ -527,7 +530,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={handleToggleExpandAll}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   {allCollapsed ? (
                     <>
@@ -544,14 +547,14 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
               )}
 
               <div
-                className="inline-flex items-center p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
+                className="inline-flex items-center p-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
                 role="group"
                 aria-label="Reading text size"
               >
                 <button
                   type="button"
                   onClick={() => handleChangeTextScale('standard')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 type-sm font-medium rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     textScale === 'standard'
                       ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -563,7 +566,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleChangeTextScale('large')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 type-sm font-medium rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     textScale === 'large'
                       ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -580,7 +583,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
           <div className="pt-5 border-t border-[var(--border-subtle)] space-y-4">
             <div className="flex flex-col md:flex-row gap-3">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -597,7 +600,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                   }}
                   placeholder='Search keywords or exact phrases (e.g. "net content", expiry, hair dyes)...'
                   aria-label="Search NAFDAC Cosmetics Labelling Regulations"
-                  className="w-full pl-10 pr-28 py-2.5 type-body rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
+                  className="w-full pl-11 pr-28 py-2.5 type-body rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
                 />
 
                 <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
@@ -609,7 +612,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                         searchInputRef.current?.focus();
                       }}
                       aria-label="Clear search"
-                      className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                      className="p-1.5 rounded-full text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -620,7 +623,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                     onClick={() => setWholeWord((w) => !w)}
                     aria-pressed={wholeWord}
                     title="Match whole words only"
-                    className={`px-2.5 py-1 rounded-md type-sm font-medium border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    className={`px-3 py-1 rounded-full type-sm font-medium border transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                       wholeWord
                         ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
                         : 'bg-[var(--surface-sheet)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
@@ -632,7 +635,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
               </div>
 
               {isSearching && (
-                <div className="flex items-center justify-between md:justify-start gap-2.5 px-3.5 py-2 rounded-lg bg-[var(--surface-page)] border border-[var(--border-subtle)] shrink-0">
+                <div className="flex items-center justify-between md:justify-start gap-2.5 px-4 py-2 rounded-full bg-[var(--surface-page)] border border-[var(--border-subtle)] shrink-0">
                   <span className="type-sm tabular-nums text-[var(--ink-secondary)] whitespace-nowrap">
                     {matchLayout.totalMatches > 0 ? (
                       <>
@@ -655,7 +658,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                       onClick={() => handleStepMatch(-1)}
                       aria-label="Previous match"
                       title="Previous match (Shift+Enter)"
-                      className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                      className="p-1.5 rounded-full text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                     >
                       <ChevronUp className="w-4 h-4" />
                     </button>
@@ -665,7 +668,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                       onClick={() => handleStepMatch(1)}
                       aria-label="Next match"
                       title="Next match (Enter)"
-                      className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                      className="p-1.5 rounded-full text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                     >
                       <ChevronDown className="w-4 h-4" />
                     </button>
@@ -674,10 +677,10 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
               )}
             </div>
 
-            {/* Single-Row Segmented Filter & Inline Common Lookups Index */}
+            {/* Single-Row Pill Segmented Filter & Soft Mint Quick-Lookup Chips */}
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
               <div
-                className="inline-flex flex-wrap sm:flex-nowrap max-w-full shrink-0 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] self-start"
+                className="inline-flex flex-wrap sm:flex-nowrap max-w-full shrink-0 p-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)] self-start"
                 role="group"
                 aria-label="Filter regulations by section group"
               >
@@ -686,7 +689,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setSectionGroup(tab.id)}
-                    className={`px-3 py-1.5 type-sm font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    className={`px-3.5 py-1.5 type-sm font-medium rounded-full transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                       sectionGroup === tab.id
                         ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
                         : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -710,26 +713,20 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                   {filteredChapters.length === 1 ? 'section' : 'sections'}
                 </p>
               ) : (
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 type-sm min-w-0">
-                  <span className="text-[var(--ink-muted)]">Common lookups:</span>
-                  {QUICK_TOPICS.map((topic, index) => (
-                    <React.Fragment key={topic}>
-                      {index > 0 && (
-                        <span aria-hidden="true" className="text-[var(--border-strong)]">
-                          ·
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearch(topic);
-                          if (sectionGroup === 'Bookmarked') setSectionGroup('All');
-                        }}
-                        className="text-[var(--ink-secondary)] hover:text-[var(--accent-ink)] hover:underline underline-offset-4 font-medium transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
-                      >
-                        {topic}
-                      </button>
-                    </React.Fragment>
+                <div className="flex flex-wrap items-center gap-1.5 type-sm min-w-0">
+                  <span className="text-[var(--ink-muted)] mr-1">Common lookups:</span>
+                  {QUICK_TOPICS.map((topic) => (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() => {
+                        setSearch(topic);
+                        if (sectionGroup === 'Bookmarked') setSectionGroup('All');
+                      }}
+                      className="px-2.5 py-0.5 rounded-full bg-[var(--surface-page)] hover:bg-[var(--accent-tint)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/35 text-[var(--ink-secondary)] hover:text-[var(--accent-ink)] font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    >
+                      {topic}
+                    </button>
                   ))}
                 </div>
               )}
@@ -767,9 +764,9 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
           aria-label="Gazette Table of Contents"
           className="hidden lg:block lg:col-span-4 xl:col-span-3 sticky top-24"
         >
-          <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+          <div className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)]">
             <div className="px-4 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 flex items-baseline justify-between gap-2">
-              <h2 className="type-body font-semibold text-[var(--ink-primary)]">
+              <h2 className="font-display-tight type-body font-bold text-[var(--ink-primary)]">
                 Gazette contents
               </h2>
               <span className="type-sm tabular-nums text-[var(--ink-muted)]">
@@ -900,7 +897,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                 <section
                   key={chapter.id}
                   id={chapter.id}
-                  className={`scroll-mt-24 bg-[var(--surface-sheet)] border rounded-xl overflow-hidden transition-colors duration-150 ${
+                  className={`scroll-mt-24 bg-[var(--surface-sheet)] border rounded-2xl overflow-hidden transition-colors duration-150 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.14)] ${
                     isChapterSpotlighted
                       ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/20'
                       : 'border-[var(--border-subtle)]'
@@ -1033,7 +1030,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                       ? `Remove bookmark for ${reg.section_number}`
                                       : `Bookmark ${reg.section_number}`
                                   }
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                                     isBookmarked
                                       ? 'text-[var(--accent-ink)] bg-[var(--accent-tint)]'
                                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]'
@@ -1051,7 +1048,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                                   type="button"
                                   onClick={() => handleCopyCitation(reg)}
                                   title={`Copy verbatim citation for ${reg.section_number}`}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md type-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full type-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                                 >
                                   {isCopied ? (
                                     <>
@@ -1121,7 +1118,7 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-sheet)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-sheet)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                   <span>Back to top</span>

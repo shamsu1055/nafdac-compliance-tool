@@ -439,73 +439,75 @@ export default function App() {
             id="vetting-workbench"
             className="flex-1 w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10"
           >
-            {activeView === 'inspector' && (
-              <InspectorView
-                selectedFile={selectedFile}
-                previewUrl={previewUrl}
-                isAnalyzing={isAnalyzing}
-                errorMessage={analyzeError}
-                recentAnalyses={historyList}
-                usage={usageSnapshot}
-                usageLoading={usageLoading}
-                onSelectFile={setSelectedFile}
-                onSubmitAnalysis={handleSubmitAnalysis}
-                onCancelAnalysis={handleCancelAnalysis}
-                onOpenAnalysis={handleOpenSavedAnalysis}
-                onViewAllHistory={() => handleSelectView('history')}
-                onSelectRegulation={setSelectedRegulation}
-                onClearError={() => setAnalyzeError(null)}
-                onRefreshUsage={fetchUsage}
-                onUpdateUsageLimits={handleUpdateUsageLimits}
-              />
-            )}
+            <div key={activeView} className="view-fade-enter">
+              {activeView === 'inspector' && (
+                <InspectorView
+                  selectedFile={selectedFile}
+                  previewUrl={previewUrl}
+                  isAnalyzing={isAnalyzing}
+                  errorMessage={analyzeError}
+                  recentAnalyses={historyList}
+                  usage={usageSnapshot}
+                  usageLoading={usageLoading}
+                  onSelectFile={setSelectedFile}
+                  onSubmitAnalysis={handleSubmitAnalysis}
+                  onCancelAnalysis={handleCancelAnalysis}
+                  onOpenAnalysis={handleOpenSavedAnalysis}
+                  onViewAllHistory={() => handleSelectView('history')}
+                  onSelectRegulation={setSelectedRegulation}
+                  onClearError={() => setAnalyzeError(null)}
+                  onRefreshUsage={fetchUsage}
+                  onUpdateUsageLimits={handleUpdateUsageLimits}
+                />
+              )}
 
-            {activeView === 'results' && activeAnalysis && (
-              <ResultsView
-                analysis={activeAnalysis}
-                previewUrl={previewUrl}
-                previewMime={previewMime}
-                isSaving={isSavingEdits}
-                onSelectRegulation={setSelectedRegulation}
-                onSelectIngredient={setSelectedIngredient}
-                onAddIssue={() => setEditingIssueModal({ open: true, issue: null })}
-                onEditIssue={(issue) => setEditingIssueModal({ open: true, issue })}
-                onDeleteIssue={handleDeleteIssue}
-                onUpdateMetadata={handleUpdateMetadata}
-                onNotify={showToast}
-              />
-            )}
+              {activeView === 'results' && activeAnalysis && (
+                <ResultsView
+                  analysis={activeAnalysis}
+                  previewUrl={previewUrl}
+                  previewMime={previewMime}
+                  isSaving={isSavingEdits}
+                  onSelectRegulation={setSelectedRegulation}
+                  onSelectIngredient={setSelectedIngredient}
+                  onAddIssue={() => setEditingIssueModal({ open: true, issue: null })}
+                  onEditIssue={(issue) => setEditingIssueModal({ open: true, issue })}
+                  onDeleteIssue={handleDeleteIssue}
+                  onUpdateMetadata={handleUpdateMetadata}
+                  onNotify={showToast}
+                />
+              )}
 
-            {activeView === 'advisory' && activeAnalysis && (
-              <AdvisoryReportView
-                analysis={activeAnalysis}
-                onBack={() => {
-                  setMorphOrigin('initial');
-                  setActiveView('results');
-                  window.scrollTo({ top: 0, behavior: 'auto' });
-                }}
-              />
-            )}
+              {activeView === 'advisory' && activeAnalysis && (
+                <AdvisoryReportView
+                  analysis={activeAnalysis}
+                  onBack={() => {
+                    setMorphOrigin('initial');
+                    setActiveView('results');
+                    window.scrollTo({ top: 0, behavior: 'auto' });
+                  }}
+                />
+              )}
 
-            {activeView === 'history' && (
-              <HistoryView
-                analyses={historyList}
-                loading={historyLoading}
-                onOpenAnalysis={handleOpenSavedAnalysis}
-                onDeleteAnalysis={handleDeleteSavedAnalysis}
-                onNewInspection={handleStartNewInspection}
-              />
-            )}
+              {activeView === 'history' && (
+                <HistoryView
+                  analyses={historyList}
+                  loading={historyLoading}
+                  onOpenAnalysis={handleOpenSavedAnalysis}
+                  onDeleteAnalysis={handleDeleteSavedAnalysis}
+                  onNewInspection={handleStartNewInspection}
+                />
+              )}
 
-            {activeView === 'regulations' && (
-              <RegulationsLibraryView
-                regulations={regulations}
-                loading={regulationsLoading}
-                initialFocusSection={gazetteFocusSection}
-                onClearInitialFocus={() => setGazetteFocusSection(null)}
-                onNotify={showToast}
-              />
-            )}
+              {activeView === 'regulations' && (
+                <RegulationsLibraryView
+                  regulations={regulations}
+                  loading={regulationsLoading}
+                  initialFocusSection={gazetteFocusSection}
+                  onClearInitialFocus={() => setGazetteFocusSection(null)}
+                  onNotify={showToast}
+                />
+              )}
+            </div>
           </main>
 
           {/* Institutional Attribution Footer */}
@@ -560,7 +562,7 @@ export default function App() {
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-6 right-6 z-50 no-print flex items-center gap-3 px-4 py-3 rounded-lg bg-[var(--ink-primary)] text-[var(--surface-sheet)] type-sm font-medium shadow-lg"
+          className="fixed bottom-6 right-6 z-50 no-print flex items-center gap-3 px-4.5 py-2.5 rounded-full bg-[var(--accent-primary)] text-white type-sm font-medium shadow-lg"
         >
           <span>{toastMessage}</span>
           <button

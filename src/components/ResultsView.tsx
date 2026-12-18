@@ -324,17 +324,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   return (
     <div className="space-y-8">
       {/* Vetting Verdict Masthead & Accession Ledger */}
-      <section className="relative overflow-hidden bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
+      <section className="relative overflow-hidden bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 sm:p-8 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.18)]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-emerald-950/[0.08] to-transparent dark:from-emerald-900/25"
+          className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#DAE7C7]/45 to-transparent dark:from-emerald-900/25"
         />
         <div className="relative z-10">
           {isEditingMeta ? (
             <form onSubmit={handleSaveMeta} className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
                 <div>
-                  <h2 className="text-[var(--ink-primary)]">
+                  <h2 className="font-display-tight font-bold text-[var(--ink-primary)]">
                     Edit product and manufacturer details
                   </h2>
                   <p className="type-sm text-[var(--ink-muted)] mt-0.5">
@@ -351,14 +351,14 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       setEditBrandName(analysis.brand_name);
                       setEditAddress(analysis.manufacturer_address_detected);
                     }}
-                    className="px-3.5 py-2 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="px-4 py-2 rounded-full type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isSaving}
-                    className="px-4 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)]"
+                    className="px-4.5 py-2 rounded-full type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)]"
                   >
                     {isSaving ? 'Saving...' : 'Save details'}
                   </button>
@@ -425,26 +425,29 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             <>
               <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
                 <div className="min-w-0">
+                  <span className="inline-flex items-center px-3 py-1 rounded-full bg-[var(--accent-tint)] text-[var(--accent-ink)] type-sm font-medium mb-3">
+                    Compliance Vetting Report · S.I. No. 79 of 2021
+                  </span>
                   <h1 className="text-[var(--ink-primary)]">
                     {analysis.product_name}
                   </h1>
-                  <p className="mt-2.5 type-sm tabular-nums text-[var(--ink-muted)]">
+                  <p className="mt-2 type-sm tabular-nums text-[var(--ink-muted)]">
                     {analysis.file_name || 'Submitted artwork'} · Vetted {formattedDate}
                   </p>
                 </div>
 
-                <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
+                <div className="flex flex-col items-start md:items-end gap-2.5 shrink-0">
                   <div
-                    className={`inline-flex items-center gap-2 type-heading font-semibold ${
+                    className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full border type-body font-semibold ${
                       isCompliant
-                        ? 'text-[var(--status-ok-ink)]'
-                        : 'text-[var(--status-err-ink)]'
+                        ? 'bg-[var(--status-ok-bg)] border-[var(--status-ok-border)] text-[var(--status-ok-ink)]'
+                        : 'bg-[var(--status-err-bg)] border-[var(--status-err-border)] text-[var(--status-err-ink)]'
                     }`}
                   >
                     {isCompliant ? (
-                      <CheckCircle2 className="w-5 h-5 shrink-0" />
+                      <CheckCircle2 className="w-4.5 h-4.5 shrink-0" />
                     ) : (
-                      <XCircle className="w-5 h-5 shrink-0" />
+                      <XCircle className="w-4.5 h-4.5 shrink-0" />
                     )}
                     <span>{analysis.compliance_status}</span>
                   </div>
@@ -461,7 +464,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setShowLabelPreview((v) => !v)}
-                          className="inline-flex items-center gap-1.5 text-[var(--accent-ink)] hover:underline underline-offset-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
+                          className="inline-flex items-center gap-1.5 text-[var(--accent-ink)] hover:underline underline-offset-4 font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
                         >
                           {showLabelPreview ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           <span>{showLabelPreview ? 'Hide artwork' : 'Show artwork'}</span>
@@ -496,7 +499,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingMeta(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-page)]/60 hover:bg-[var(--surface-subtle)] type-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 self-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 self-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                   <span>Edit details</span>
@@ -511,17 +514,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Primary Findings & Corrections Column (8 cols) */}
         <div className="lg:col-span-8 lg:order-2 space-y-8">
-          <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
-            {/* Deep Sovereign Emerald Compliance Directive Banner */}
-            <div className="relative overflow-hidden p-6 sm:p-8 bg-[#073D27] dark:bg-[#0B3525] border-b border-[#0E4F35] dark:border-[#1B523C] text-[#F2EFE8]">
+          <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-[0_14px_34px_-26px_rgba(8,72,45,0.18)]">
+            {/* Deep Forest-Green Compliance Directive Banner */}
+            <div className="relative overflow-hidden p-6 sm:p-8 bg-[#08482D] dark:bg-[#0B3525] border-b border-[#0E5637] dark:border-[#1B523C] text-[#F5F8EF]">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-emerald-400/[0.08] via-transparent to-black/15"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#DAE7C7]/[0.09] via-transparent to-black/15"
               />
               <div className="relative z-10">
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                   <div className="flex items-center gap-3">
-                    <h2 className="text-[#F2EFE8]">
+                    <h2 className="font-display-tight font-bold text-[#F5F8EF]">
                       Compliance directive and findings
                     </h2>
                     {isSaving && (
@@ -533,10 +536,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     <button
                       type="button"
                       onClick={handleCopyDirective}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/16 border border-white/20 type-sm font-medium text-[#F2EFE8] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/12 hover:bg-white/20 border border-white/25 type-sm font-medium text-[#F5F8EF] transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DAE7C7]"
                     >
                       {copiedDirective ? (
-                        <Check className="w-4 h-4 text-[#6EE7B7]" />
+                        <Check className="w-4 h-4 text-[#DAE7C7]" />
                       ) : (
                         <Copy className="w-4 h-4" />
                       )}
@@ -545,7 +548,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     <button
                       type="button"
                       onClick={onAddIssue}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F2EFE8] text-[#073D27] hover:bg-white type-sm font-semibold transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F5F8EF] text-[#08482D] hover:bg-white type-sm font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DAE7C7]"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add finding</span>
@@ -557,17 +560,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <RegulationLinkedText
                     text={directiveLead}
                     onSelectRegulation={onSelectRegulation}
-                    linkClassName="text-[#6EE7B7] hover:text-white underline decoration-[#6EE7B7]/65 underline-offset-[3px] font-semibold tabular-nums cursor-pointer"
+                    linkClassName="text-[#DAE7C7] hover:text-white underline decoration-[#DAE7C7]/70 underline-offset-[3px] font-semibold tabular-nums cursor-pointer"
                   />
                 </p>
               </div>
             </div>
 
-            {/* Connected Underline Tab Bar for Severity Triage */}
+            {/* Soft Mint Pill Severity Triage Bar */}
             {analysis.issues.length > 0 && (
-              <div className="px-6 sm:px-8 bg-[var(--surface-subtle)]/65 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+              <div className="px-6 sm:px-8 py-3.5 bg-[var(--surface-page)]/75 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
                 <div
-                  className="flex flex-wrap items-center gap-6"
+                  className="flex flex-wrap items-center gap-2"
                   role="tablist"
                   aria-label="Filter findings by severity"
                 >
@@ -582,24 +585,22 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         aria-selected={isActive}
                         disabled={isEmpty}
                         onClick={() => setSeverityFilter(tab.id)}
-                        className={`relative py-3.5 type-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs ${
+                        className={`px-3.5 py-1.5 rounded-full type-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                           isActive
-                            ? 'text-[var(--ink-primary)]'
-                            : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                            ? 'bg-[var(--accent-primary)] text-white'
+                            : 'bg-[var(--surface-sheet)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
                         } disabled:opacity-35 disabled:pointer-events-none`}
                       >
                         <span className={tab.accent && !isActive ? tab.accent : undefined}>
                           {tab.label}
                         </span>
-                        <span className="ml-1.5 text-[var(--ink-muted)] font-normal">
+                        <span
+                          className={`ml-1.5 font-normal ${
+                            isActive ? 'text-white/80' : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
                           ({tab.count})
                         </span>
-                        {isActive && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)]"
-                          />
-                        )}
                       </button>
                     );
                   })}
@@ -609,7 +610,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setSeverityFilter('All')}
-                    className="type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
+                    className="type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 whitespace-nowrap py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
                   >
                     Show all findings
                   </button>
@@ -737,10 +738,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
           {/* Actionable Recommended Artwork Revisions Checklist */}
           {analysis.suggested_corrections.length > 0 && (
-            <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6 sm:p-8">
+            <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 sm:p-8 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)]">
               <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[var(--border-subtle)]">
                 <div>
-                  <h2 className="text-[var(--ink-primary)]">
+                  <h2 className="font-display-tight font-bold text-[var(--ink-primary)]">
                     Recommended artwork revisions
                   </h2>
                   <p className="mt-1 type-sm text-[var(--ink-muted)] tabular-nums">
@@ -753,7 +754,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyChecklist}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-semibold text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-semibold text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   {copiedChecklist ? (
                     <Check className="w-4 h-4 text-[var(--accent-ink)]" />
@@ -767,10 +768,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               {checkedCorrections.size > 0 && (
                 <div
                   aria-hidden="true"
-                  className="h-[2px] w-full bg-[var(--border-subtle)] overflow-hidden mb-5"
+                  className="h-1.5 w-full rounded-full bg-[var(--accent-tint)]/75 dark:bg-[var(--border-subtle)] overflow-hidden mt-4 mb-5"
                 >
                   <div
-                    className="h-full bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)] transition-[width] duration-200 ease-[var(--ease-snappy)]"
+                    className="h-full rounded-full bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)] transition-[width] duration-200 ease-[var(--ease-snappy)]"
                     style={{ width: `${checkedProgressPct}%` }}
                   />
                 </div>
@@ -828,18 +829,18 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           )}
         </div>
 
-        {/* Left Inspection Rail (4 cols): Artwork Proof, Reasoning & Ingredients */}
+        {/* Left Inspection Rail (4 cols): Studio-Plinth Artwork Proof, Reasoning & Ingredient Pills */}
         <div className="lg:col-span-4 lg:order-1 space-y-6">
           {showLabelPreview && hasDisplayableArtwork && resolvedArtworkUrl && (
             <section
-              className={`bg-[var(--surface-sheet)] border rounded-xl p-5 transition-colors duration-150 ${
+              className={`bg-[var(--surface-sheet)] border rounded-2xl p-5 transition-colors duration-150 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)] ${
                 pinArtwork
-                  ? 'lg:sticky lg:top-[76px] z-20 shadow-lg border-[var(--border-strong)]'
+                  ? 'lg:sticky lg:top-[84px] z-20 shadow-lg border-[var(--border-strong)]'
                   : 'border-[var(--border-subtle)]'
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-3.5">
-                <h2 className="text-[var(--ink-primary)]">
+                <h2 className="font-display-tight font-bold text-[var(--ink-primary)]">
                   Submitted artwork
                 </h2>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -848,7 +849,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     onClick={() => setPinArtwork((v) => !v)}
                     aria-pressed={pinArtwork}
                     title={pinArtwork ? 'Unpin artwork while scrolling' : 'Pin artwork while scrolling'}
-                    className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-md type-sm font-medium border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    className={`hidden lg:inline-flex items-center gap-1 px-3 py-1 rounded-full type-sm font-medium border transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                       pinArtwork
                         ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/40 text-[var(--accent-ink)]'
                         : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]'
@@ -861,7 +862,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     type="button"
                     onClick={() => setLightboxOpen(true)}
                     title="Inspect full-size artwork with zoom and rotate"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                     <span>Zoom</span>
@@ -873,7 +874,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setLightboxOpen(true)}
-                  className="stage-frame w-full rounded-lg bg-[var(--surface-canvas)] border border-[var(--border-subtle)] p-7 text-center hover:border-[var(--border-strong)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  className="w-full rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] p-7 text-center hover:border-[var(--accent-primary)]/50 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   <FileText className="w-8 h-8 text-[var(--accent-ink)] mx-auto mb-2" />
                   <p className="type-sm font-medium text-[var(--ink-primary)] truncate">
@@ -888,17 +889,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   type="button"
                   onClick={() => setLightboxOpen(true)}
                   aria-label="Open full-size zoomable label artwork"
-                  className="stage-frame group relative block w-full p-5 rounded-lg bg-[var(--surface-canvas)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-zoom-in overflow-hidden transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  className="group relative block w-full p-5 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 cursor-zoom-in overflow-hidden transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   <img
                     src={resolvedArtworkUrl}
                     alt={`Uploaded label for ${analysis.product_name}`}
                     referrerPolicy="no-referrer"
                     onError={() => setArtworkLoadFailed(true)}
-                    className="w-full max-h-72 object-contain rounded"
+                    className="w-full max-h-72 object-contain rounded-lg"
                   />
-                  <span className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#081410]/90 border border-[#2F5244] text-[#F2EFE8] type-sm font-medium opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150">
-                    <ZoomIn className="w-3.5 h-3.5 text-[#6EE7B7]" />
+                  <span className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#08482D]/92 text-white type-sm font-medium opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150">
+                    <ZoomIn className="w-3.5 h-3.5 text-[#DAE7C7]" />
                     <span>Inspect proof</span>
                   </span>
                 </button>
@@ -908,8 +909,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
           {/* Structured Audit Reasoning Summary */}
           {reasoningSections.length > 0 && (
-            <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6">
-              <h2 className="text-[var(--ink-primary)] pb-3.5 border-b border-[var(--border-subtle)]">
+            <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)]">
+              <h2 className="font-display-tight font-bold text-[var(--ink-primary)] pb-3.5 border-b border-[var(--border-subtle)]">
                 Audit reasoning
               </h2>
               <div className="divide-y divide-[var(--border-subtle)]">
@@ -933,9 +934,9 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           )}
 
           {/* Declared & Flagged Ingredients Panel */}
-          <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-xl p-6">
+          <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)]">
             <div className="flex items-baseline justify-between gap-2 pb-3.5 border-b border-[var(--border-subtle)]">
-              <h2 className="text-[var(--ink-primary)]">
+              <h2 className="font-display-tight font-bold text-[var(--ink-primary)]">
                 Declared ingredients
               </h2>
               <div className="flex items-center gap-2 type-sm tabular-nums text-[var(--ink-muted)]">
@@ -954,26 +955,26 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             {analysis.ingredients_list.length > 0 ? (
               <div className="pt-3.5">
                 <p className="type-sm text-[var(--ink-muted)] mb-3.5">
-                  Select any ingredient to inspect its cosmetic function and regulatory safety notes.
+                  Select any ingredient to inspect its function and regulatory safety notes.
                 </p>
 
                 {analysis.ingredients_list.length >= 10 && (
                   <div className="relative mb-3.5">
-                    <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={ingredientFilter}
                       onChange={(e) => setIngredientFilter(e.target.value)}
                       placeholder="Filter ingredients..."
                       aria-label="Filter declared ingredients"
-                      className="w-full pl-9 pr-8 py-2 type-sm rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-page)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
+                      className="w-full pl-9.5 pr-8 py-2 type-sm rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
                     />
                     {ingredientFilter && (
                       <button
                         type="button"
                         onClick={() => setIngredientFilter('')}
                         aria-label="Clear ingredient filter"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-xs"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-full"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -982,7 +983,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 )}
 
                 {filteredIngredients.length > 0 ? (
-                  <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                  <div className="flex flex-wrap gap-2">
                     {filteredIngredients.map((ing) => {
                       const ingLower = ing.toLowerCase();
                       const isFlagged = flaggedIngredients.has(ingLower);
@@ -1001,18 +1002,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                               ? `${ing}: referenced in a compliance finding. Select to inspect.`
                               : `Inspect ${ing}`
                           }
-                          className={`w-full py-2.5 flex items-center justify-between gap-2 type-sm transition-colors duration-150 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full type-sm border transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                             isHoverMatched || isFlagged
-                              ? 'bg-[var(--status-warn-bg)] border-l-2 border-l-[var(--status-warn-ink)] pl-3 pr-2.5 -mx-2 rounded-r-md text-[var(--status-warn-ink)] font-semibold'
-                              : 'px-2 -mx-2 rounded-md text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--accent-ink)] font-medium'
+                              ? 'bg-[var(--status-warn-bg)] border-[var(--status-warn-border)] text-[var(--status-warn-ink)] font-semibold'
+                              : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--ink-primary)] hover:bg-[var(--accent-tint)] hover:border-[var(--accent-primary)]/40 hover:text-[var(--accent-ink)] font-medium'
                           }`}
                         >
-                          <span className="truncate">{ing}</span>
+                          <span className="truncate max-w-[200px]">{ing}</span>
                           {isFlagged && (
-                            <span className="inline-flex items-center gap-1 text-[var(--status-warn-ink)] shrink-0">
-                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                              <span>Flagged</span>
-                            </span>
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           )}
                         </button>
                       );
