@@ -12,17 +12,20 @@ import { AdvisoryReportView } from './components/AdvisoryReportView.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
 import { InspectorView } from './components/InspectorView.tsx';
 import { IngredientModal, IssueEditorModal, RegulationModal } from './components/Modals.tsx';
-import { ParallaxCover } from './components/ParallaxCover.tsx';
+import { CurvedStudioHero } from './components/CurvedStudioHero.tsx';
 import { RegulationsLibraryView } from './components/RegulationsLibraryView.tsx';
 import { ResultsView } from './components/ResultsView.tsx';
 import { type AppView, TopHeader } from './components/TopHeader.tsx';
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('inspector');
+  const [activeView, setActiveView] = useState<AppView>('landing');
+  const [isExitingHero, setIsExitingHero] = useState(false);
+  const [morphOrigin, setMorphOrigin] = useState<'initial' | 'from-hero' | 'to-hero'>('initial');
+  const heroExitTimerRef = useRef<number | null>(null);
 
-  // Theme state synced with <html class="dark"> (Sovereign Emerald-Obsidian dark default)
+  // Theme state synced with <html class="dark"> (Soft Mint Studio light default)
   const [isDark, setIsDark] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
   );
 
   // Upload & analysis state
@@ -164,49 +167,61 @@ export default function App() {
     }
   };
 
-  const scrollToWorkbench = useCallback((behavior: ScrollBehavior = 'smooth') => {
-    const el = document.getElementById('vetting-workbench');
-    if (el) {
-      el.scrollIntoView({ behavior, block: 'start' });
-    }
+  useEffect(() => {
+    return () => {
+      if (heroExitTimerRef.current !== null) {
+        window.clearTimeout(heroExitTimerRef.current);
+      }
+    };
   }, []);
 
-  const handleBrandClick = useCallback(() => {
-    if (activeView === 'inspector') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    setActiveView('inspector');
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [activeView]);
-
-  const handleSelectView = useCallback(
-    (view: AppView) => {
-      if (view === 'inspector') {
-        if (activeView === 'inspector') {
-          scrollToWorkbench('smooth');
-          return;
-        }
-        setActiveView('inspector');
-        window.requestAnimationFrame(() => {
-          scrollToWorkbench('auto');
-        });
+  const handleTransitionFromHero = useCallback(
+    (targetView: Exclude<AppView, 'landing'>) => {
+      if (isExitingHero) return;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced) {
+        setMorphOrigin('initial');
+        setActiveView(targetView);
+        window.scrollTo({ top: 0, behavior: 'auto' });
         return;
       }
-      setActiveView(view);
-      window.scrollTo({ top: 0, behavior: 'auto' });
+
+      setIsExitingHero(true);
+      heroExitTimerRef.current = window.setTimeout(() => {
+        heroExitTimerRef.current = null;
+        setIsExitingHero(false);
+        setMorphOrigin('from-hero');
+        setActiveView(targetView);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }, 340);
     },
-    [activeView, scrollToWorkbench]
+    [isExitingHero]
   );
+
+  const handleBrandClick = useCallback(() => {
+    if (heroExitTimerRef.current !== null) {
+      window.clearTimeout(heroExitTimerRef.current);
+      heroExitTimerRef.current = null;
+    }
+    setIsExitingHero(false);
+    setMorphOrigin('to-hero');
+    setActiveView('landing');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const handleSelectView = useCallback((view: Exclude<AppView, 'landing'>) => {
+    setMorphOrigin('initial');
+    setActiveView(view);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
 
   const handleStartNewInspection = () => {
     setSelectedFile(null);
     setAnalyzeError(null);
     setActiveAnalysis(null);
+    setMorphOrigin('initial');
     setActiveView('inspector');
-    window.requestAnimationFrame(() => {
-      scrollToWorkbench('smooth');
-    });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleSubmitAnalysis = async () => {
@@ -386,114 +401,124 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--surface-page)] text-[var(--ink-primary)]">
-      <TopHeader
-        activeView={activeView}
-        hasActiveAnalysis={Boolean(activeAnalysis)}
-        historyCount={historyList.length}
-        isDark={isDark}
-        onBrandClick={handleBrandClick}
-        onSelectView={handleSelectView}
-        onStartNewInspection={handleStartNewInspection}
-        onOpenAdvisory={() => {
-          setActiveView('advisory');
-          window.scrollTo({ top: 0, behavior: 'auto' });
-        }}
-        onToggleTheme={handleToggleTheme}
-      />
-
-      {activeView === 'inspector' && (
-        <ParallaxCover
-          onStartVetting={() => scrollToWorkbench('smooth')}
+      {activeView === 'landing' ? (
+        <CurvedStudioHero
+          historyCount={historyList.length}
+          isDark={isDark}
+          isExiting={isExitingHero}
+          isReturning={morphOrigin === 'to-hero'}
+          onSelectView={handleTransitionFromHero}
+          onStartVetting={() => handleTransitionFromHero('inspector')}
           onSelectRegulation={setSelectedRegulation}
+          onToggleTheme={handleToggleTheme}
         />
+      ) : (
+        <div
+          className={`min-h-screen flex flex-col ${
+            morphOrigin === 'from-hero' ? 'workbench-morph-enter' : ''
+          }`}
+        >
+          <TopHeader
+            activeView={activeView}
+            hasActiveAnalysis={Boolean(activeAnalysis)}
+            historyCount={historyList.length}
+            isDark={isDark}
+            onBrandClick={handleBrandClick}
+            onSelectView={handleSelectView}
+            onStartNewInspection={handleStartNewInspection}
+            onOpenAdvisory={() => {
+              setMorphOrigin('initial');
+              setActiveView('advisory');
+              window.scrollTo({ top: 0, behavior: 'auto' });
+            }}
+            onToggleTheme={handleToggleTheme}
+          />
+
+          {/* Workspace Viewport */}
+          <main
+            id="vetting-workbench"
+            className="flex-1 w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10"
+          >
+            {activeView === 'inspector' && (
+              <InspectorView
+                selectedFile={selectedFile}
+                previewUrl={previewUrl}
+                isAnalyzing={isAnalyzing}
+                errorMessage={analyzeError}
+                recentAnalyses={historyList}
+                usage={usageSnapshot}
+                usageLoading={usageLoading}
+                onSelectFile={setSelectedFile}
+                onSubmitAnalysis={handleSubmitAnalysis}
+                onCancelAnalysis={handleCancelAnalysis}
+                onOpenAnalysis={handleOpenSavedAnalysis}
+                onViewAllHistory={() => handleSelectView('history')}
+                onSelectRegulation={setSelectedRegulation}
+                onClearError={() => setAnalyzeError(null)}
+                onRefreshUsage={fetchUsage}
+                onUpdateUsageLimits={handleUpdateUsageLimits}
+              />
+            )}
+
+            {activeView === 'results' && activeAnalysis && (
+              <ResultsView
+                analysis={activeAnalysis}
+                previewUrl={previewUrl}
+                previewMime={previewMime}
+                isSaving={isSavingEdits}
+                onSelectRegulation={setSelectedRegulation}
+                onSelectIngredient={setSelectedIngredient}
+                onAddIssue={() => setEditingIssueModal({ open: true, issue: null })}
+                onEditIssue={(issue) => setEditingIssueModal({ open: true, issue })}
+                onDeleteIssue={handleDeleteIssue}
+                onUpdateMetadata={handleUpdateMetadata}
+                onNotify={showToast}
+              />
+            )}
+
+            {activeView === 'advisory' && activeAnalysis && (
+              <AdvisoryReportView
+                analysis={activeAnalysis}
+                onBack={() => {
+                  setMorphOrigin('initial');
+                  setActiveView('results');
+                  window.scrollTo({ top: 0, behavior: 'auto' });
+                }}
+              />
+            )}
+
+            {activeView === 'history' && (
+              <HistoryView
+                analyses={historyList}
+                loading={historyLoading}
+                onOpenAnalysis={handleOpenSavedAnalysis}
+                onDeleteAnalysis={handleDeleteSavedAnalysis}
+                onNewInspection={handleStartNewInspection}
+              />
+            )}
+
+            {activeView === 'regulations' && (
+              <RegulationsLibraryView
+                regulations={regulations}
+                loading={regulationsLoading}
+                initialFocusSection={gazetteFocusSection}
+                onClearInitialFocus={() => setGazetteFocusSection(null)}
+                onNotify={showToast}
+              />
+            )}
+          </main>
+
+          {/* Institutional Attribution Footer */}
+          <footer className="w-full border-t border-[var(--border-subtle)] mt-auto no-print bg-[var(--surface-sheet)]/60">
+            <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 type-sm text-[var(--ink-muted)]">
+              <span className="font-medium text-[var(--ink-secondary)]">
+                NAFDAC · Cosmetics and Household Products Division
+              </span>
+              <span>Babagana, Shamsuddeen</span>
+            </div>
+          </footer>
+        </div>
       )}
-
-      {/* Workspace Viewport */}
-      <main
-        id="vetting-workbench"
-        className={`flex-1 w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 ${
-          activeView === 'inspector'
-            ? 'scroll-mt-[68px] pt-10 sm:pt-14 pb-12 sm:pb-16'
-            : 'py-8 sm:py-10'
-        }`}
-      >
-          {activeView === 'inspector' && (
-            <InspectorView
-              selectedFile={selectedFile}
-              previewUrl={previewUrl}
-              isAnalyzing={isAnalyzing}
-              errorMessage={analyzeError}
-              recentAnalyses={historyList}
-              usage={usageSnapshot}
-              usageLoading={usageLoading}
-              onSelectFile={setSelectedFile}
-              onSubmitAnalysis={handleSubmitAnalysis}
-              onCancelAnalysis={handleCancelAnalysis}
-              onOpenAnalysis={handleOpenSavedAnalysis}
-              onViewAllHistory={() => handleSelectView('history')}
-              onSelectRegulation={setSelectedRegulation}
-              onClearError={() => setAnalyzeError(null)}
-              onRefreshUsage={fetchUsage}
-              onUpdateUsageLimits={handleUpdateUsageLimits}
-            />
-          )}
-
-          {activeView === 'results' && activeAnalysis && (
-            <ResultsView
-              analysis={activeAnalysis}
-              previewUrl={previewUrl}
-              previewMime={previewMime}
-              isSaving={isSavingEdits}
-              onSelectRegulation={setSelectedRegulation}
-              onSelectIngredient={setSelectedIngredient}
-              onAddIssue={() => setEditingIssueModal({ open: true, issue: null })}
-              onEditIssue={(issue) => setEditingIssueModal({ open: true, issue })}
-              onDeleteIssue={handleDeleteIssue}
-              onUpdateMetadata={handleUpdateMetadata}
-              onNotify={showToast}
-            />
-          )}
-
-          {activeView === 'advisory' && activeAnalysis && (
-            <AdvisoryReportView
-              analysis={activeAnalysis}
-              onBack={() => {
-                setActiveView('results');
-                window.scrollTo({ top: 0, behavior: 'auto' });
-              }}
-            />
-          )}
-
-          {activeView === 'history' && (
-            <HistoryView
-              analyses={historyList}
-              loading={historyLoading}
-              onOpenAnalysis={handleOpenSavedAnalysis}
-              onDeleteAnalysis={handleDeleteSavedAnalysis}
-              onNewInspection={handleStartNewInspection}
-            />
-          )}
-
-          {activeView === 'regulations' && (
-            <RegulationsLibraryView
-              regulations={regulations}
-              loading={regulationsLoading}
-              initialFocusSection={gazetteFocusSection}
-              onClearInitialFocus={() => setGazetteFocusSection(null)}
-              onNotify={showToast}
-            />
-          )}
-        </main>
-
-        {/* Institutional Attribution Footer */}
-        <footer className="w-full border-t border-[var(--border-subtle)] mt-auto no-print bg-[var(--surface-sheet)]/60">
-          <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 type-sm text-[var(--ink-muted)]">
-            <span className="font-medium text-[var(--ink-secondary)]">
-              NAFDAC · Cosmetics and Household Products Division
-            </span>
-            <span>Babagana, Shamsuddeen</span>
-          </div>
-        </footer>
 
       {/* Modals */}
       {selectedRegulation && (
@@ -503,8 +528,13 @@ export default function App() {
           onOpenInGazette={(section) => {
             setSelectedRegulation(null);
             setGazetteFocusSection(section);
-            setActiveView('regulations');
-            window.scrollTo({ top: 0, behavior: 'auto' });
+            if (activeView === 'landing') {
+              handleTransitionFromHero('regulations');
+            } else {
+              setMorphOrigin('initial');
+              setActiveView('regulations');
+              window.scrollTo({ top: 0, behavior: 'auto' });
+            }
           }}
         />
       )}

@@ -1,15 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Menu, Moon, Plus, ShieldCheck, Sun, X } from 'lucide-react';
 
-export type AppView = 'inspector' | 'results' | 'advisory' | 'history' | 'regulations';
+export type AppView = 'landing' | 'inspector' | 'results' | 'advisory' | 'history' | 'regulations';
 
 interface TopHeaderProps {
-  activeView: AppView;
+  activeView: Exclude<AppView, 'landing'>;
   hasActiveAnalysis: boolean;
   historyCount: number;
   isDark: boolean;
   onBrandClick: () => void;
-  onSelectView: (view: AppView) => void;
+  onSelectView: (view: Exclude<AppView, 'landing'>) => void;
   onStartNewInspection: () => void;
   onOpenAdvisory: () => void;
   onToggleTheme: () => void;
@@ -26,52 +26,23 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onOpenAdvisory,
   onToggleTheme,
 }) => {
-  const headerRef = useRef<HTMLElement | null>(null);
   const [logoError, setLogoError] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
-  const [isCoverCleared, setIsCoverCleared] = useState(activeView !== 'inspector');
-
-  const isInspectorCoverView = activeView === 'inspector';
-  const isHidden = isInspectorCoverView && !isCoverCleared;
 
   useEffect(() => {
     const updateScrollState = () => {
-      const y = window.scrollY;
-      setIsScrolled(y > 8);
-      if (isInspectorCoverView) {
-        const workbench = document.getElementById('vetting-workbench');
-        if (workbench) {
-          setIsCoverCleared(workbench.getBoundingClientRect().top <= 110);
-        } else {
-          setIsCoverCleared(y >= window.innerHeight * 1.15);
-        }
-      } else {
-        setIsCoverCleared(true);
-      }
+      setIsScrolled(window.scrollY > 8);
     };
     updateScrollState();
     window.addEventListener('scroll', updateScrollState, { passive: true });
-    window.addEventListener('resize', updateScrollState, { passive: true });
     return () => {
       window.removeEventListener('scroll', updateScrollState);
-      window.removeEventListener('resize', updateScrollState);
     };
-  }, [isInspectorCoverView]);
-
-  useEffect(() => {
-    const el = headerRef.current;
-    if (!el) return;
-    if (isHidden) {
-      el.setAttribute('inert', '');
-      setMobileMenuOpen(false);
-    } else {
-      el.removeAttribute('inert');
-    }
-  }, [isHidden]);
+  }, []);
 
   const navItems: Array<{
-    id: AppView;
+    id: Exclude<AppView, 'landing'>;
     label: string;
     count?: number;
   }> = [
@@ -80,7 +51,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     { id: 'regulations', label: 'Regulations gazette' },
   ];
 
-  const isNavActive = (id: AppView) => {
+  const isNavActive = (id: Exclude<AppView, 'landing'>) => {
     if (
       id === 'inspector' &&
       (activeView === 'inspector' || activeView === 'results' || activeView === 'advisory')
@@ -90,7 +61,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     return activeView === id;
   };
 
-  const handleNavClick = (view: AppView) => {
+  const handleNavClick = (view: Exclude<AppView, 'landing'>) => {
     onSelectView(view);
     setMobileMenuOpen(false);
   };
@@ -102,26 +73,22 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
   const showResultsActions = activeView === 'results' && hasActiveAnalysis;
 
-  const positionAndVisibilityClass = isInspectorCoverView
-    ? isHidden
-      ? 'fixed top-0 inset-x-0 opacity-0 -translate-y-2 pointer-events-none bg-[var(--surface-sheet)]/94 backdrop-blur-md border-b border-[var(--border-subtle)]'
-      : 'fixed top-0 inset-x-0 opacity-100 translate-y-0 pointer-events-auto bg-[var(--surface-sheet)]/94 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-[0_12px_32px_-20px_rgba(0,0,0,0.65)]'
-    : isScrolled || mobileMenuOpen
-    ? 'sticky top-0 opacity-100 translate-y-0 bg-[var(--surface-sheet)]/95 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-2xs'
-    : 'sticky top-0 opacity-100 translate-y-0 bg-[var(--surface-page)] border-b border-[var(--border-subtle)]/80';
+  const headerBarClass =
+    isScrolled || mobileMenuOpen
+      ? 'sticky top-0 bg-[var(--surface-sheet)]/95 backdrop-blur-md border-b border-[var(--border-subtle)] shadow-2xs'
+      : 'sticky top-0 bg-[var(--surface-page)]/95 backdrop-blur-sm border-b border-[var(--border-subtle)]/80';
 
   return (
     <header
-      ref={headerRef}
-      aria-hidden={isHidden || undefined}
-      className={`z-40 w-full no-print transition-[opacity,transform,background-color,border-color] duration-200 ease-[var(--ease-snappy)] ${positionAndVisibilityClass}`}
+      className={`z-40 w-full no-print transition-[background-color,border-color,box-shadow] duration-200 ease-[var(--ease-snappy)] ${headerBarClass}`}
     >
       <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 h-[68px] flex items-center justify-between gap-6">
-        {/* Brand Masthead Lockup */}
+        {/* Brand Masthead Lockup — returns smoothly to the studio landing cover */}
         <button
           type="button"
           onClick={handleBrandAction}
-          className="flex items-center gap-3 text-left shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          title="Return to studio cover"
+          className="flex items-center gap-3 text-left shrink-0 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         >
           {!logoError ? (
             <img

@@ -4,6 +4,8 @@
 @theme {
   --font-serif: "Newsreader", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-display-tight: "Inter Tight", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-handwriting: "Caveat", cursive;
 
   /* Exempt architectural display & brand lockup scale */
   --text-display: clamp(2rem, 3.3vw, 2.8rem);
@@ -19,22 +21,22 @@
 
 :root {
   color-scheme: light;
-  --surface-page: #F4F7F5;
+  --surface-page: #F5F8EF;
   --surface-sheet: #FFFFFF;
-  --surface-subtle: #EBF0ED;
-  --surface-canvas: #E2E9E5;
-  --border-subtle: #D5DFDA;
-  --border-strong: #B5C5BD;
-  --ink-primary: #0B1612;
-  --ink-secondary: #2C3D36;
-  --ink-muted: #4E635A;
-  --accent-primary: #095234;
-  --accent-hover: #063B25;
-  --accent-tint: #E1EFE8;
-  --accent-ink: #073D27;
+  --surface-subtle: #EBF2E2;
+  --surface-canvas: #E2ECD7;
+  --border-subtle: #D5E0CA;
+  --border-strong: #B4C6A6;
+  --ink-primary: #101410;
+  --ink-secondary: #344137;
+  --ink-muted: #5E5E61;
+  --accent-primary: #08482D;
+  --accent-hover: #063822;
+  --accent-tint: #DAE7C7;
+  --accent-ink: #08482D;
   --status-ok-bg: #E4F2EB;
   --status-ok-border: #B4D9C6;
-  --status-ok-ink: #084C30;
+  --status-ok-ink: #08482D;
   --status-err-bg: #FCECEB;
   --status-err-border: #F3C1BD;
   --status-err-ink: #A61B1B;
@@ -118,6 +120,113 @@
 .font-gazette {
   font-family: var(--font-serif);
   font-optical-sizing: auto;
+}
+
+.font-handwriting {
+  font-family: var(--font-handwriting);
+}
+
+.font-display-tight {
+  font-family: var(--font-display-tight);
+}
+
+@keyframes studioKenBurnsA {
+  0% {
+    transform: scale(1.03) translate3d(0%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.1) translate3d(-1.5%, -1.5%, 0);
+  }
+  100% {
+    transform: scale(1.03) translate3d(0%, 0%, 0);
+  }
+}
+
+@keyframes studioKenBurnsB {
+  0% {
+    transform: scale(1.08) translate3d(-1.5%, 1%, 0);
+  }
+  50% {
+    transform: scale(1.02) translate3d(1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.08) translate3d(-1.5%, 1%, 0);
+  }
+}
+
+.studio-motion-a {
+  animation: studioKenBurnsA 13s ease-in-out infinite;
+}
+
+.studio-motion-b {
+  animation: studioKenBurnsB 15s ease-in-out infinite;
+}
+
+@keyframes heroMorphExit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -28px, 0) scale(0.985);
+    filter: blur(4px);
+  }
+}
+
+@keyframes heroMorphEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes workbenchMorphEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ctaRingPulse {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.14);
+    opacity: 0.4;
+  }
+}
+
+.hero-morph-exit {
+  animation: heroMorphExit 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.hero-morph-enter {
+  animation: heroMorphEnter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.workbench-morph-enter {
+  animation: workbenchMorphEnter 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cta-ring-pulse {
+  animation: ctaRingPulse 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .type-display {
