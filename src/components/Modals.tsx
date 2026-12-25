@@ -35,12 +35,12 @@ const ModalShell: React.FC<ModalShellProps> = ({
       aria-modal="true"
     >
       <div
-        className="fixed inset-0 bg-[#050C09]/75 dark:bg-[#040A08]/82 backdrop-blur-xs"
+        className="fixed inset-0 bg-[#050C09]/75 dark:bg-[#040A08]/82 backdrop-blur-xs modal-backdrop-in"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
-        className={`relative z-10 w-full ${maxWidthClass} bg-[var(--surface-sheet)] border border-[var(--border-strong)] rounded-xl shadow-2xl overflow-hidden`}
+        className={`relative z-10 w-full ${maxWidthClass} bg-[var(--surface-sheet)] border border-[var(--border-strong)] rounded-xl shadow-2xl overflow-hidden modal-panel-in`}
       >
         <div className="relative overflow-hidden px-6 py-5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 flex items-start justify-between gap-4">
           <div
@@ -370,6 +370,91 @@ export const IssueEditorModal: React.FC<IssueEditorModalProps> = ({
           </button>
         </div>
       </form>
+    </ModalShell>
+  );
+};
+
+/* --- 4. Officer Quick Guide & Shortcuts Modal --- */
+interface QuickGuideModalProps {
+  onClose: () => void;
+}
+
+export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ onClose }) => {
+  const steps = [
+    {
+      n: '1',
+      title: 'Upload single or multi-panel artwork',
+      body: 'Drop up to 4 photos (front, back, side, carton) for one product, or switch to Batch queue to vet up to 10 SKUs sequentially.',
+    },
+    {
+      n: '2',
+      title: 'Inspect pinpoint highlights & zoomed proof',
+      body: 'Hover or click any finding to pulse its exact spot on the bottle image. Click Zoom to pan, zoom, and rotate fine print.',
+    },
+    {
+      n: '3',
+      title: 'Edit findings, add private notes & verify re-submissions',
+      body: 'Click any citation to read the verbatim 2021 law, save private NAFDAC notes, or click Verify re-submission to diff revised artwork.',
+    },
+    {
+      n: '4',
+      title: 'Export Official Advisory & backup archive',
+      body: 'Use Export advisory to print or save an A4 PDF. Export JSON backups anytime in Vetting archive.',
+    },
+  ];
+
+  const shortcuts = [
+    { key: 'Esc', label: 'Close any open modal or zoom lightbox' },
+    { key: '+ / -', label: 'Zoom in or out inside Artwork Lightbox' },
+    { key: 'R', label: 'Rotate label 90° clockwise in Lightbox' },
+    { key: '← / →', label: 'Switch panels in multi-panel Lightbox' },
+  ];
+
+  return (
+    <ModalShell
+      title="Officer quick guide"
+      subtitle="NAFDAC CHP Label Vetting Studio · S.I. No. 79 of 2021"
+      serifTitle
+      maxWidthClass="max-w-2xl"
+      onClose={onClose}
+    >
+      <div className="space-y-6">
+        <ol className="space-y-3.5">
+          {steps.map((s) => (
+            <li
+              key={s.n}
+              className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[var(--surface-page)] border border-[var(--border-subtle)]"
+            >
+              <span className="w-7 h-7 rounded-full bg-[var(--accent-primary)] text-white type-sm font-bold flex items-center justify-center shrink-0 mt-0.5">
+                {s.n}
+              </span>
+              <div className="min-w-0">
+                <p className="type-body font-semibold text-[var(--ink-primary)]">{s.title}</p>
+                <p className="type-sm text-[var(--ink-secondary)] mt-0.5">{s.body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="pt-4 border-t border-[var(--border-subtle)]">
+          <p className="type-sm font-semibold text-[var(--ink-primary)] mb-2.5">
+            Keyboard shortcuts
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {shortcuts.map((sc) => (
+              <div
+                key={sc.key}
+                className="flex items-center gap-2.5 type-sm text-[var(--ink-secondary)]"
+              >
+                <kbd className="px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-strong)] text-[var(--ink-primary)] font-mono text-[12px] font-semibold shrink-0">
+                  {sc.key}
+                </kbd>
+                <span>{sc.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
     </ModalShell>
   );
 };

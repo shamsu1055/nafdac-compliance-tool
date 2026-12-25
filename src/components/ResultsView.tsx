@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   Check,
@@ -6,6 +7,7 @@ import {
   ClipboardCheck,
   Copy,
   Crosshair,
+  Download,
   Edit2,
   Eye,
   EyeOff,
@@ -43,6 +45,7 @@ interface ResultsViewProps {
   onUpdateCheckedCorrections: (indices: number[]) => void;
   onUpdateOfficerNotes: (notes: string) => Promise<boolean>;
   onAnalysisUpdated: (updated: ComplianceAnalysis) => void;
+  onOpenAdvisory?: () => void;
   onNotify?: (message: string) => void;
 }
 
@@ -116,6 +119,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onUpdateCheckedCorrections,
   onUpdateOfficerNotes,
   onAnalysisUpdated,
+  onOpenAdvisory,
   onNotify,
 }) => {
   const artworkPanels = useMemo(() => {
@@ -668,17 +672,24 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         aria-selected={isActive}
                         disabled={isEmpty}
                         onClick={() => setSeverityFilter(tab.id)}
-                        className={`px-3.5 py-1.5 rounded-full type-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                        className={`relative px-3.5 py-1.5 rounded-full type-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                           isActive
-                            ? 'bg-[var(--accent-primary)] text-white'
+                            ? 'text-white'
                             : 'bg-[var(--surface-sheet)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
                         } disabled:opacity-35 disabled:pointer-events-none`}
                       >
-                        <span className={tab.accent && !isActive ? tab.accent : undefined}>
+                        {isActive && (
+                          <motion.span
+                            layoutId="severity-tab-pill"
+                            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                            className="absolute inset-0 rounded-full bg-[var(--accent-primary)] -z-0"
+                          />
+                        )}
+                        <span className={`relative z-10 ${tab.accent && !isActive ? tab.accent : ''}`}>
                           {tab.label}
                         </span>
                         <span
-                          className={`ml-1.5 font-normal ${
+                          className={`relative z-10 ml-1.5 font-normal ${
                             isActive ? 'text-white/80' : 'text-[var(--ink-muted)]'
                           }`}
                         >
@@ -1122,7 +1133,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                               }}
                               className={`absolute rounded-md border-2 transition-all duration-150 cursor-pointer ${
                                 isSelected
-                                  ? 'border-[#D95D1E] bg-[#D95D1E]/22 ring-2 ring-[#D95D1E]/60 z-20'
+                                  ? 'border-[#D95D1E] bg-[#D95D1E]/22 ring-2 ring-[#D95D1E]/60 pinpoint-active-pulse z-20'
                                   : 'border-[#D95D1E]/80 bg-[#D95D1E]/10 hover:bg-[#D95D1E]/20 z-10'
                               }`}
                             >
@@ -1287,6 +1298,42 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               </div>
             )}
           </section>
+        </div>
+      </div>
+
+      {/* Sticky Mobile / Tablet Quick Action Bar */}
+      <div className="lg:hidden fixed bottom-3 inset-x-4 z-30 no-print flex items-center justify-center pointer-events-none">
+        <div className="pointer-events-auto inline-flex items-center gap-1.5 p-1.5 rounded-full bg-[var(--surface-sheet)]/95 backdrop-blur-md border border-[var(--border-strong)] shadow-xl">
+          {hasDisplayableArtwork && (
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-primary)] text-[13px] font-semibold cursor-pointer"
+            >
+              <ZoomIn className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>Zoom</span>
+            </button>
+          )}
+          {(analysis.issues.length > 0 || analysis.latest_resubmission) && (
+            <button
+              type="button"
+              onClick={() => setResubmissionOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-primary)] text-[13px] font-semibold cursor-pointer"
+            >
+              <FileDiff className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>Diff</span>
+            </button>
+          )}
+          {onOpenAdvisory && (
+            <button
+              type="button"
+              onClick={onOpenAdvisory}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--accent-primary)] text-white text-[13px] font-semibold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Advisory PDF</span>
+            </button>
+          )}
         </div>
       </div>
 

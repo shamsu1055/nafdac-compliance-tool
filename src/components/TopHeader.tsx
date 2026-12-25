@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Menu, Moon, Plus, ShieldCheck, Sun, X } from 'lucide-react';
+import { motion } from 'motion/react';
+import { Download, HelpCircle, Menu, Moon, Plus, ShieldCheck, Sun, X } from 'lucide-react';
 
 export type AppView = 'landing' | 'inspector' | 'results' | 'advisory' | 'history' | 'regulations';
 
@@ -12,6 +13,7 @@ interface TopHeaderProps {
   onSelectView: (view: Exclude<AppView, 'landing'>) => void;
   onStartNewInspection: () => void;
   onOpenAdvisory: () => void;
+  onOpenQuickGuide: () => void;
   onToggleTheme: () => void;
 }
 
@@ -24,6 +26,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onSelectView,
   onStartNewInspection,
   onOpenAdvisory,
+  onOpenQuickGuide,
   onToggleTheme,
 }) => {
   const [logoError, setLogoError] = useState(false);
@@ -123,12 +126,19 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full type-sm transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full type-sm transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   active
-                    ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold'
-                    : 'font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]/80'
+                    ? 'text-[var(--accent-ink)] font-semibold'
+                    : 'font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]/70'
                 }`}
               >
+                {active && (
+                  <motion.span
+                    layoutId="top-nav-active-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 rounded-full bg-[var(--accent-tint)] -z-10"
+                  />
+                )}
                 <span>{item.label}</span>
                 {typeof item.count === 'number' && item.count > 0 && (
                   <span
@@ -167,6 +177,16 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={onOpenQuickGuide}
+            aria-label="Open officer quick guide and shortcuts"
+            title="Officer quick guide & shortcuts"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)] hover:text-[var(--accent-ink)] transition-colors duration-150 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
 
           <button
             type="button"

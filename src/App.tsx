@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import type {
   AnalysisSummary,
   ComplianceAnalysis,
@@ -12,7 +12,12 @@ import { AdvisoryReportView } from './components/AdvisoryReportView.tsx';
 import type { BatchQueueItem } from './components/BatchQueuePanel.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
 import { InspectorView } from './components/InspectorView.tsx';
-import { IngredientModal, IssueEditorModal, RegulationModal } from './components/Modals.tsx';
+import {
+  IngredientModal,
+  IssueEditorModal,
+  QuickGuideModal,
+  RegulationModal,
+} from './components/Modals.tsx';
 import { CurvedStudioHero } from './components/CurvedStudioHero.tsx';
 import { RegulationsLibraryView } from './components/RegulationsLibraryView.tsx';
 import { ResultsView } from './components/ResultsView.tsx';
@@ -98,6 +103,7 @@ export default function App() {
     open: boolean;
     issue: ComplianceIssue | null;
   }>({ open: false, issue: null });
+  const [quickGuideOpen, setQuickGuideOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -202,8 +208,13 @@ export default function App() {
 
   const handleToggleTheme = () => {
     const nextDark = !isDark;
+    const root = document.documentElement;
+    root.classList.add('theme-transitioning');
     setIsDark(nextDark);
-    document.documentElement.classList.toggle('dark', nextDark);
+    root.classList.toggle('dark', nextDark);
+    window.setTimeout(() => {
+      root.classList.remove('theme-transitioning');
+    }, 260);
     try {
       localStorage.setItem('nafdac_theme', nextDark ? 'dark' : 'light');
     } catch {
@@ -696,6 +707,7 @@ export default function App() {
               setActiveView('advisory');
               window.scrollTo({ top: 0, behavior: 'auto' });
             }}
+            onOpenQuickGuide={() => setQuickGuideOpen(true)}
             onToggleTheme={handleToggleTheme}
           />
 
@@ -754,6 +766,11 @@ export default function App() {
                     setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
                     fetchHistory();
                     fetchUsage();
+                  }}
+                  onOpenAdvisory={() => {
+                    setMorphOrigin('initial');
+                    setActiveView('advisory');
+                    window.scrollTo({ top: 0, behavior: 'auto' });
                   }}
                   onNotify={showToast}
                 />
@@ -844,18 +861,21 @@ export default function App() {
         />
       )}
 
+      {quickGuideOpen && <QuickGuideModal onClose={() => setQuickGuideOpen(false)} />}
+
       {/* Subtle Toast Notification */}
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-6 right-6 z-50 no-print flex items-center gap-3 px-4.5 py-2.5 rounded-full bg-[var(--accent-primary)] text-white type-sm font-medium shadow-lg"
+          className="fixed bottom-6 right-6 z-50 no-print flex items-center gap-2.5 px-4.5 py-2.5 rounded-full bg-[var(--accent-primary)] text-white type-sm font-medium shadow-xl toast-slide-in"
         >
+          <Check className="w-4 h-4 text-[#DAE7C7] shrink-0" />
           <span>{toastMessage}</span>
           <button
             type="button"
             onClick={() => setToastMessage(null)}
             aria-label="Dismiss notification"
-            className="opacity-75 hover:opacity-100 transition-opacity duration-150"
+            className="opacity-75 hover:opacity-100 transition-opacity duration-150 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

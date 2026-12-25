@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertCircle,
   ArrowRight,
@@ -227,32 +228,48 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                 role="tablist"
                 aria-label="Upload mode"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={uploadMode === 'single'}
-                  onClick={() => setUploadMode('single')}
-                  className={`px-3.5 py-1.5 rounded-full type-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    uploadMode === 'single'
-                      ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  Single product
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={uploadMode === 'batch'}
-                  onClick={() => setUploadMode('batch')}
-                  className={`px-3.5 py-1.5 rounded-full type-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    uploadMode === 'batch'
-                      ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  Batch queue{batchItems.length > 0 ? ` (${batchItems.length})` : ''}
-                </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={uploadMode === 'single'}
+                    onClick={() => setUploadMode('single')}
+                    className={`relative px-3.5 py-1.5 rounded-full type-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      uploadMode === 'single'
+                        ? 'text-[var(--ink-primary)] font-semibold'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {uploadMode === 'single' && (
+                      <motion.span
+                        layoutId="upload-mode-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        className="absolute inset-0 rounded-full bg-[var(--surface-sheet)] shadow-2xs -z-0"
+                      />
+                    )}
+                    <span className="relative z-10">Single product</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={uploadMode === 'batch'}
+                    onClick={() => setUploadMode('batch')}
+                    className={`relative px-3.5 py-1.5 rounded-full type-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      uploadMode === 'batch'
+                        ? 'text-[var(--ink-primary)] font-semibold'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {uploadMode === 'batch' && (
+                      <motion.span
+                        layoutId="upload-mode-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        className="absolute inset-0 rounded-full bg-[var(--surface-sheet)] shadow-2xs -z-0"
+                      />
+                    )}
+                    <span className="relative z-10">
+                      Batch queue{batchItems.length > 0 ? ` (${batchItems.length})` : ''}
+                    </span>
+                  </button>
               </div>
             </div>
 
@@ -339,7 +356,7 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                 {/* Live Artwork Specimen Thumbnail + 4-Step Checklist */}
                 <div className="mt-6 flex flex-col sm:flex-row items-start gap-6">
                   {selectedFile && (
-                    <div className="w-full sm:w-36 shrink-0 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] p-2.5 flex flex-col items-center justify-center">
+                    <div className="relative overflow-hidden w-full sm:w-36 shrink-0 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] p-2.5 flex flex-col items-center justify-center">
                       {previewUrl && selectedFile.type !== 'application/pdf' ? (
                         <img
                           src={previewUrl}
@@ -355,6 +372,11 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                           </span>
                         </div>
                       )}
+                      {/* Calm emerald optical scan sweep beam */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-transparent via-emerald-500/35 to-transparent border-b border-emerald-400/70 optical-scan-beam"
+                      />
                     </div>
                   )}
 

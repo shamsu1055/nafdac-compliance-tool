@@ -149,7 +149,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[100] flex flex-col bg-[#06100C]/95 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[100] flex flex-col bg-[#06100C]/95 backdrop-blur-sm no-print modal-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-label={`Inspect label artwork for ${productName}`}

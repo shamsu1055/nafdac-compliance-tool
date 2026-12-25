@@ -118,12 +118,12 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
       aria-label="Verify revised label artwork"
     >
       <div
-        className="fixed inset-0 bg-[#050C09]/78 backdrop-blur-xs"
+        className="fixed inset-0 bg-[#050C09]/78 backdrop-blur-xs modal-backdrop-in"
         onClick={() => !isChecking && onClose()}
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-5xl max-h-[90vh] flex flex-col bg-[var(--surface-sheet)] border border-[var(--border-strong)] rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-5xl max-h-[90vh] flex flex-col bg-[var(--surface-sheet)] border border-[var(--border-strong)] rounded-2xl shadow-2xl overflow-hidden modal-panel-in">
         {/* Header */}
         <div className="px-6 py-4.5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/75 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
