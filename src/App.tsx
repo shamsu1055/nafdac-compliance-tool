@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import type {
   AnalysisSummary,
+  CloudSyncStatus,
   ComplianceAnalysis,
   ComplianceIssue,
   IssueSeverity,
@@ -13,6 +14,7 @@ import type { BatchQueueItem } from './components/BatchQueuePanel.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
 import { InspectorView } from './components/InspectorView.tsx';
 import {
+  CloudSyncSetupModal,
   IngredientModal,
   IssueEditorModal,
   QuickGuideModal,
@@ -93,6 +95,9 @@ export default function App() {
   const [regulationsLoading, setRegulationsLoading] = useState(true);
   const [usageSnapshot, setUsageSnapshot] = useState<UsageSnapshot | null>(null);
   const [usageLoading, setUsageLoading] = useState(true);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus | null>(null);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [cloudSetupOpen, setCloudSetupOpen] = useState(false);
   const [isSavingEdits, setIsSavingEdits] = useState(false);
 
   // Modals & toast feedback
@@ -167,11 +172,49 @@ export default function App() {
     }
   }, []);
 
+  const fetchCloudStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/cloud/status');
+      if (res.ok) {
+        const data = (await res.json()) as CloudSyncStatus;
+        setCloudStatus(data);
+      }
+    } catch {
+      // ignore offline check
+    }
+  }, []);
+
   useEffect(() => {
     fetchHistory();
     fetchRegulations();
     fetchUsage();
-  }, [fetchHistory, fetchRegulations, fetchUsage]);
+    fetchCloudStatus();
+  }, [fetchHistory, fetchRegulations, fetchUsage, fetchCloudStatus]);
+
+  const handleTriggerCloudSync = async () => {
+    if (isSyncingCloud) return;
+    setIsSyncingCloud(true);
+    try {
+      const res = await fetch('/api/cloud/sync', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Google Cloud sync failed.');
+      }
+      if (data.status) setCloudStatus(data.status as CloudSyncStatus);
+      if (Array.isArray(data.analyses)) setHistoryList(data.analyses as AnalysisSummary[]);
+      const pulled = Number(data.pulled || 0);
+      const pushed = Number(data.pushed || 0);
+      showToast(
+        pulled > 0 || pushed > 0
+          ? `Cloud sync complete (${pulled} pulled, ${pushed} pushed)`
+          : 'Google Cloud archive is up to date'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to sync with Google Cloud.');
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
 
   // Keep rolling 60-second RPM pace fresh while viewing the landing page
   useEffect(() => {
@@ -792,6 +835,10 @@ export default function App() {
                   analyses={historyList}
                   loading={historyLoading}
                   localBackupCount={localBackupCount}
+                  cloudStatus={cloudStatus}
+                  isSyncingCloud={isSyncingCloud}
+                  onSyncCloud={handleTriggerCloudSync}
+                  onOpenCloudSetup={() => setCloudSetupOpen(true)}
                   onOpenAnalysis={handleOpenSavedAnalysis}
                   onDeleteAnalysis={handleDeleteSavedAnalysis}
                   onNewInspection={handleStartNewInspection}
@@ -862,6 +909,10 @@ export default function App() {
       )}
 
       {quickGuideOpen && <QuickGuideModal onClose={() => setQuickGuideOpen(false)} />}
+
+      {cloudSetupOpen && (
+        <CloudSyncSetupModal status={cloudStatus} onClose={() => setCloudSetupOpen(false)} />
+      )}
 
       {/* Subtle Toast Notification */}
       {toastMessage && (

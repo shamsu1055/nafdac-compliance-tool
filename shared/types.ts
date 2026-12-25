@@ -88,6 +88,17 @@ export interface RegulationRecord {
   keywords: string;
 }
 
+export interface CloudSyncStatus {
+  enabled: boolean;
+  connected: boolean;
+  provider: 'google-cloud-firestore' | 'local-only';
+  project_id: string | null;
+  bucket_name: string | null;
+  last_synced_at: string | null;
+  synced_count: number;
+  error: string | null;
+}
+
 export interface UsageSnapshot {
   model: string;
   pacific_date: string;

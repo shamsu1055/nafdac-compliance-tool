@@ -2,20 +2,27 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Cloud,
+  CloudOff,
   Download,
   FileSearch,
+  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
   Upload,
   XCircle,
 } from 'lucide-react';
-import type { AnalysisSummary } from '../../shared/types.ts';
+import type { AnalysisSummary, CloudSyncStatus } from '../../shared/types.ts';
 
 interface HistoryViewProps {
   analyses: AnalysisSummary[];
   loading: boolean;
   localBackupCount: number;
+  cloudStatus: CloudSyncStatus | null;
+  isSyncingCloud: boolean;
+  onSyncCloud: () => void;
+  onOpenCloudSetup: () => void;
   onOpenAnalysis: (id: string) => void;
   onDeleteAnalysis: (id: string) => void;
   onNewInspection: () => void;
@@ -30,6 +37,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   analyses,
   loading,
   localBackupCount,
+  cloudStatus,
+  isSyncingCloud,
+  onSyncCloud,
+  onOpenCloudSetup,
   onOpenAnalysis,
   onDeleteAnalysis,
   onNewInspection,
@@ -148,6 +159,80 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           </div>
         </div>
       </header>
+
+      {/* Google Cloud Sync Status Strip */}
+      <div className="px-5 py-3.5 rounded-2xl bg-[var(--surface-sheet)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          {cloudStatus?.connected ? (
+            <span className="w-8 h-8 rounded-full bg-[var(--status-ok-bg)] text-[var(--status-ok-ink)] flex items-center justify-center shrink-0">
+              <Cloud className="w-4 h-4" />
+            </span>
+          ) : cloudStatus?.error ? (
+            <span className="w-8 h-8 rounded-full bg-[var(--status-err-bg)] text-[var(--status-err-ink)] flex items-center justify-center shrink-0">
+              <CloudOff className="w-4 h-4" />
+            </span>
+          ) : (
+            <span className="w-8 h-8 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-muted)] flex items-center justify-center shrink-0">
+              <Cloud className="w-4 h-4" />
+            </span>
+          )}
+          <div className="min-w-0">
+            <p className="type-sm font-semibold text-[var(--ink-primary)] truncate">
+              {cloudStatus?.connected
+                ? `Google Cloud synced${cloudStatus.project_id ? ` · ${cloudStatus.project_id}` : ''}`
+                : cloudStatus?.error
+                ? 'Google Cloud sync needs attention'
+                : 'Local archive mode · Google Cloud sync available'}
+            </p>
+            <p className="text-[12px] text-[var(--ink-muted)] truncate">
+              {cloudStatus?.connected
+                ? `${cloudStatus.bucket_name ? 'Firestore + Cloud Storage active' : 'Firestore active'}${
+                    cloudStatus.last_synced_at
+                      ? ` · Last synced ${new Date(cloudStatus.last_synced_at).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}`
+                      : ''
+                  }`
+                : cloudStatus?.error
+                ? cloudStatus.error
+                : 'Connect Google Cloud Firestore & Storage to sync dossiers and artwork across devices.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {cloudStatus?.connected ? (
+            <>
+              <button
+                type="button"
+                onClick={onSyncCloud}
+                disabled={isSyncingCloud}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white type-sm font-semibold transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+                <span>{isSyncingCloud ? 'Syncing...' : 'Sync now'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenCloudSetup}
+                className="px-3 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-medium text-[var(--ink-secondary)] transition-colors cursor-pointer"
+              >
+                Details
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenCloudSetup}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-tint)]/70 hover:bg-[var(--accent-tint)] text-[var(--accent-ink)] type-sm font-semibold transition-colors cursor-pointer"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>{cloudStatus?.error ? 'Fix setup' : 'Connect Google Cloud'}</span>
+            </button>
+          )}
+        </div>
+      </div>
 
       {!loading && analyses.length === 0 && localBackupCount > 0 && (
         <div className="p-4 sm:p-5 rounded-2xl bg-[var(--accent-tint)]/65 border border-[var(--accent-primary)]/30 flex flex-wrap items-center justify-between gap-4">

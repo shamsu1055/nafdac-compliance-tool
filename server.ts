@@ -6,6 +6,8 @@ import path from 'path';
 import type { ComplianceAnalysis, ComplianceIssue, IssueSeverity, ProductCategory } from './shared/types.ts';
 import {
   buildComplianceDirective,
+  cacheAnalysisArtworkPanel,
+  cacheResubmissionArtwork,
   deleteAnalysis,
   findRegulationBySection,
   getAllAnalysisArtworks,
@@ -29,6 +31,18 @@ import {
   updateAnalysisRecord,
   type AnalysisPatchPayload,
 } from './server/db.ts';
+import {
+  getCloudSyncStatus,
+  initCloudSync,
+  isCloudSyncReady,
+  syncDeleteAnalysis,
+  syncDownloadArtwork,
+  syncDownloadResubmissionArtwork,
+  syncPullAllFromFirestore,
+  syncPushAnalysis,
+  syncUploadArtworks,
+  syncUploadResubmissionArtwork,
+} from './server/cloudSync.ts';
 import {
   analyzeProductLabel,
   compareResubmissionArtwork,
@@ -123,14 +137,90 @@ const analyzeUpload = upload.fields([
   { name: 'file', maxCount: 1 },
 ]);
 
+async function reconcileCloudAndLocal(): Promise<{ pulled: number; pushed: number }> {
+  if (!isCloudSyncReady()) return { pulled: 0, pushed: 0 };
+  const cloudRecords = await syncPullAllFromFirestore();
+  const localRecords = listAllFullAnalyses();
+
+  const localById = new Map(localRecords.map((r) => [r.id, r]));
+  const cloudById = new Map(cloudRecords.map((r) => [r.id, r]));
+
+  let pulled = 0;
+  for (const cloud of cloudRecords) {
+    const local = localById.get(cloud.id);
+    const cloudTime = Date.parse(cloud.updated_at || cloud.created_at || '') || 0;
+    const localTime = local ? Date.parse(local.updated_at || local.created_at || '') || 0 : -1;
+    if (!local || cloudTime > localTime) {
+      saveAnalysis(cloud);
+      pulled++;
+    }
+  }
+
+  let pushed = 0;
+  for (const local of localRecords) {
+    const cloud = cloudById.get(local.id);
+    const localTime = Date.parse(local.updated_at || local.created_at || '') || 0;
+    const cloudTime = cloud ? Date.parse(cloud.updated_at || cloud.created_at || '') || 0 : -1;
+    if (!cloud || localTime > cloudTime) {
+      await syncPushAnalysis(local);
+      pushed++;
+    }
+  }
+
+  return { pulled, pushed };
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  // Initialize optional Google Cloud Firestore + Cloud Storage sync (graceful local fallback if unconfigured)
+  initCloudSync();
+  if (isCloudSyncReady()) {
+    reconcileCloudAndLocal()
+      .then(({ pulled, pushed }) => {
+        if (pulled > 0 || pushed > 0) {
+          console.log(`[CloudSync] Startup sync complete (pulled=${pulled}, pushed=${pushed})`);
+        }
+      })
+      .catch((err) => {
+        console.error('[CloudSync] Startup sync failed:', err instanceof Error ? err.message : err);
+      });
+  }
 
   // Serve static assets (e.g., /static/nafdac-logo.png)
   app.use('/static', express.static(path.resolve(process.cwd(), 'static')));
 
   // --- API ROUTES ---
+
+  // 0. Google Cloud Sync status & manual two-way sync
+  app.get('/api/cloud/status', (_req: Request, res: Response) => {
+    res.json(getCloudSyncStatus());
+  });
+
+  app.post('/api/cloud/sync', async (_req: Request, res: Response) => {
+    if (!isCloudSyncReady()) {
+      res.status(200).json({
+        status: getCloudSyncStatus(),
+        analyses: listAnalyses(),
+        pulled: 0,
+        pushed: 0,
+      });
+      return;
+    }
+    try {
+      const { pulled, pushed } = await reconcileCloudAndLocal();
+      res.json({
+        status: getCloudSyncStatus(),
+        analyses: listAnalyses(),
+        pulled,
+        pushed,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Cloud sync failed.';
+      res.status(500).json({ error: message, status: getCloudSyncStatus() });
+    }
+  });
 
   // 1. Analyze uploaded product label (supports 1 to 4 packaging panels)
   app.post('/api/analyze', analyzeUpload, async (req: Request, res: Response) => {
@@ -264,15 +354,22 @@ async function startServer() {
         updated_at: now,
       };
 
+      const artworkItems = uploadedFiles.map((f) => ({
+        fileName: path.basename(f.originalname).slice(0, 140),
+        mimeType: f.mimetype,
+        data: f.buffer,
+      }));
       saveAnalysis(analysis);
-      saveAnalysisArtworks(
-        analysis.id,
-        uploadedFiles.map((f) => ({
-          fileName: path.basename(f.originalname).slice(0, 140),
-          mimeType: f.mimetype,
-          data: f.buffer,
-        }))
-      );
+      saveAnalysisArtworks(analysis.id, artworkItems);
+
+      // Write-through to Google Cloud Firestore + Cloud Storage (non-blocking on failure)
+      if (isCloudSyncReady()) {
+        Promise.all([
+          syncPushAnalysis(analysis),
+          syncUploadArtworks(analysis.id, artworkItems),
+        ]).catch(() => {});
+      }
+
       res.status(200).json(analysis);
     } catch (err) {
       const { status, message } = formatGeminiError(err);
@@ -462,6 +559,9 @@ async function startServer() {
         updated_at: typeof item.updated_at === 'string' && item.updated_at ? item.updated_at : now,
       };
       saveAnalysis(record);
+      if (isCloudSyncReady()) {
+        syncPushAnalysis(record).catch(() => {});
+      }
       importedCount++;
     }
 
@@ -475,17 +575,39 @@ async function startServer() {
       res.status(404).json({ error: 'Analysis record not found.' });
       return;
     }
+    const cloudStatus = getCloudSyncStatus();
+    if (!record.has_artwork && cloudStatus.connected && cloudStatus.bucket_name && record.file_name) {
+      record.has_artwork = true;
+      record.artwork_count = record.artwork_count || 1;
+      record.artwork_mimes = record.artwork_mimes?.length ? record.artwork_mimes : [record.file_mime || 'image/png'];
+    }
+    if (
+      record.latest_resubmission &&
+      !record.latest_resubmission.has_revised_artwork &&
+      cloudStatus.connected &&
+      cloudStatus.bucket_name
+    ) {
+      record.latest_resubmission = { ...record.latest_resubmission, has_revised_artwork: true };
+    }
     res.json(record);
   });
 
-  const serveArtworkPanel = (req: Request, res: Response, panelIndex: number) => {
+  const serveArtworkPanel = async (req: Request, res: Response, panelIndex: number) => {
     const id = String(req.params.id || '').trim();
     if (!id || id.length > 100 || !Number.isInteger(panelIndex) || panelIndex < 0 || panelIndex > 3) {
       res.status(400).json({ error: 'Invalid artwork request.' });
       return;
     }
 
-    const artwork = getAnalysisArtwork(id, panelIndex);
+    let artwork = getAnalysisArtwork(id, panelIndex);
+    if (!artwork && isCloudSyncReady()) {
+      const fromCloud = await syncDownloadArtwork(id, panelIndex);
+      if (fromCloud && ALLOWED_MIME_TYPES.has(fromCloud.mime_type)) {
+        cacheAnalysisArtworkPanel(id, panelIndex, fromCloud.mime_type, fromCloud.data);
+        artwork = fromCloud;
+      }
+    }
+
     if (!artwork || !ALLOWED_MIME_TYPES.has(artwork.mime_type)) {
       res.status(404).json({ error: 'Stored label artwork not found.' });
       return;
@@ -505,12 +627,12 @@ async function startServer() {
   };
 
   app.get('/api/analyses/:id/artwork', (req: Request, res: Response) => {
-    serveArtworkPanel(req, res, 0);
+    void serveArtworkPanel(req, res, 0);
   });
 
   app.get('/api/analyses/:id/artworks/:index', (req: Request, res: Response) => {
     const idx = Number(req.params.index);
-    serveArtworkPanel(req, res, idx);
+    void serveArtworkPanel(req, res, idx);
   });
 
   // 4b. Side-by-Side Re-Submission Artwork Verification
@@ -598,11 +720,19 @@ async function startServer() {
         has_revised_artwork: true,
       };
 
-      const updated = saveResubmissionCheck(id, sanitizedResult, {
+      const revisedItem = {
         fileName: path.basename(primaryRevised.originalname).slice(0, 140),
         mimeType: primaryRevised.mimetype,
         data: primaryRevised.buffer,
-      });
+      };
+      const updated = saveResubmissionCheck(id, sanitizedResult, revisedItem);
+
+      if (updated && isCloudSyncReady()) {
+        Promise.all([
+          syncPushAnalysis(updated),
+          syncUploadResubmissionArtwork(id, revisedItem),
+        ]).catch(() => {});
+      }
 
       res.status(200).json(updated);
     } catch (err) {
@@ -611,9 +741,16 @@ async function startServer() {
     }
   });
 
-  app.get('/api/analyses/:id/resubmission-artwork', (req: Request, res: Response) => {
+  app.get('/api/analyses/:id/resubmission-artwork', async (req: Request, res: Response) => {
     const id = String(req.params.id || '').trim();
-    const artwork = getResubmissionArtwork(id);
+    let artwork = getResubmissionArtwork(id);
+    if (!artwork && isCloudSyncReady()) {
+      const fromCloud = await syncDownloadResubmissionArtwork(id);
+      if (fromCloud && ALLOWED_MIME_TYPES.has(fromCloud.mime_type)) {
+        cacheResubmissionArtwork(id, fromCloud.mime_type, fromCloud.data);
+        artwork = fromCloud;
+      }
+    }
     if (!artwork || !ALLOWED_MIME_TYPES.has(artwork.mime_type)) {
       res.status(404).json({ error: 'Stored revised artwork not found.' });
       return;
@@ -731,6 +868,9 @@ async function startServer() {
       res.status(404).json({ error: 'Analysis record not found.' });
       return;
     }
+    if (isCloudSyncReady()) {
+      syncPushAnalysis(updated).catch(() => {});
+    }
     res.json(updated);
   });
 
@@ -740,6 +880,9 @@ async function startServer() {
     if (!deleted) {
       res.status(404).json({ error: 'Analysis record not found.' });
       return;
+    }
+    if (isCloudSyncReady()) {
+      syncDeleteAnalysis(id).catch(() => {});
     }
     res.json({ deleted: true });
   });

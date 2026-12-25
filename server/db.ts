@@ -527,13 +527,16 @@ function hydrateAnalysis(row: AnalysisRow, artworkMimes: string[] = []): Complia
 }
 
 export function saveAnalysis(analysis: ComplianceAnalysis): void {
+  const resubmissionJson = analysis.latest_resubmission
+    ? JSON.stringify(analysis.latest_resubmission)
+    : '';
   db.prepare(`
     INSERT INTO analyses (
       id, product_name, brand_name, product_category, manufacturer_address,
       compliance_status, analysis_reasoning, issues_json, suggested_corrections_json,
       ingredients_json, key_ingredient_uses_json, directive_json,
-      file_name, file_mime, checked_corrections_json, officer_notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      file_name, file_mime, checked_corrections_json, officer_notes, resubmission_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       product_name = excluded.product_name,
       brand_name = excluded.brand_name,
@@ -547,6 +550,7 @@ export function saveAnalysis(analysis: ComplianceAnalysis): void {
       directive_json = excluded.directive_json,
       checked_corrections_json = excluded.checked_corrections_json,
       officer_notes = excluded.officer_notes,
+      resubmission_json = CASE WHEN excluded.resubmission_json <> '' THEN excluded.resubmission_json ELSE analyses.resubmission_json END,
       updated_at = excluded.updated_at
   `).run(
     analysis.id,
@@ -565,6 +569,7 @@ export function saveAnalysis(analysis: ComplianceAnalysis): void {
     analysis.file_mime,
     JSON.stringify(analysis.checked_corrections || []),
     analysis.officer_notes || '',
+    resubmissionJson,
     analysis.created_at,
     analysis.updated_at
   );
@@ -617,6 +622,41 @@ export function saveAnalysisArtwork(analysisId: string, mimeType: string, data: 
     INSERT INTO analysis_artworks (analysis_id, mime_type, data, created_at)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(analysis_id) DO UPDATE SET mime_type = excluded.mime_type, data = excluded.data, created_at = excluded.created_at
+  `).run(analysisId, mimeType, data, new Date().toISOString());
+}
+
+export function cacheAnalysisArtworkPanel(
+  analysisId: string,
+  panelIndex: number,
+  mimeType: string,
+  data: Buffer
+): void {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO analysis_artwork_items (analysis_id, panel_index, file_name, mime_type, data, created_at)
+    VALUES (?, ?, '', ?, ?, ?)
+    ON CONFLICT(analysis_id, panel_index) DO UPDATE SET
+      mime_type = excluded.mime_type,
+      data = excluded.data,
+      created_at = excluded.created_at
+  `).run(analysisId, panelIndex, mimeType, data, now);
+  if (panelIndex === 0) {
+    saveAnalysisArtwork(analysisId, mimeType, data);
+  }
+}
+
+export function cacheResubmissionArtwork(
+  analysisId: string,
+  mimeType: string,
+  data: Buffer
+): void {
+  db.prepare(`
+    INSERT INTO analysis_resubmission_artworks (analysis_id, file_name, mime_type, data, created_at)
+    VALUES (?, '', ?, ?, ?)
+    ON CONFLICT(analysis_id) DO UPDATE SET
+      mime_type = excluded.mime_type,
+      data = excluded.data,
+      created_at = excluded.created_at
   `).run(analysisId, mimeType, data, new Date().toISOString());
 }
 

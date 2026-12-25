@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Loader2, X } from 'lucide-react';
-import type { ComplianceIssue, IssueSeverity, RegulationRecord } from '../../shared/types.ts';
+import { ArrowRight, CheckCircle2, Cloud, CloudOff, ExternalLink, Loader2, X } from 'lucide-react';
+import type {
+  CloudSyncStatus,
+  ComplianceIssue,
+  IssueSeverity,
+  RegulationRecord,
+} from '../../shared/types.ts';
 
 interface ModalShellProps {
   title: string;
@@ -453,6 +458,138 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ onClose }) => 
               </div>
             ))}
           </div>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+/* --- 5. Google Cloud Sync Setup & Status Modal --- */
+interface CloudSyncSetupModalProps {
+  status: CloudSyncStatus | null;
+  onClose: () => void;
+}
+
+export const CloudSyncSetupModal: React.FC<CloudSyncSetupModalProps> = ({ status, onClose }) => {
+  const isConnected = Boolean(status?.connected);
+
+  const steps = [
+    {
+      n: '1',
+      title: 'Create or open a free Google Cloud / Firebase project',
+      body: 'Go to console.firebase.google.com (uses your Google account, free Spark tier is plenty). Click "Add project" or open your existing project.',
+    },
+    {
+      n: '2',
+      title: 'Enable Firestore Database & Cloud Storage',
+      body: 'In the left sidebar, open Build -> Firestore Database -> Create database (Standard, default location). Optionally open Build -> Storage -> Get started to also sync label photos.',
+    },
+    {
+      n: '3',
+      title: 'Download your Service Account JSON key',
+      body: 'Click the gear icon -> Project settings -> Service accounts -> "Generate new private key". This downloads a small .json file.',
+    },
+    {
+      n: '4',
+      title: 'Paste 2 secrets into Google AI Studio (or Render)',
+      body: 'In Settings -> Secrets / Environment Variables for ai-officer-chp.ai.studio, add GOOGLE_SERVICE_ACCOUNT_JSON (paste the JSON file contents) and optionally GCS_BUCKET_NAME (your bucket name, e.g. my-project.firebasestorage.app), then redeploy.',
+    },
+  ];
+
+  return (
+    <ModalShell
+      title="Google Cloud sync"
+      subtitle="Firestore dossier archive + Cloud Storage artwork backup"
+      serifTitle
+      maxWidthClass="max-w-2xl"
+      onClose={onClose}
+    >
+      <div className="space-y-5 max-h-[72vh] overflow-y-auto pr-1">
+        {/* Current connection status banner */}
+        <div
+          className={`p-4 rounded-xl border flex items-start gap-3 ${
+            isConnected
+              ? 'bg-[var(--status-ok-bg)]/60 border-[var(--accent-primary)]/30'
+              : status?.error
+              ? 'bg-[var(--status-err-bg)]/60 border-[var(--status-err-ink)]/30'
+              : 'bg-[var(--surface-page)] border-[var(--border-subtle)]'
+          }`}
+        >
+          {isConnected ? (
+            <CheckCircle2 className="w-5 h-5 text-[var(--status-ok-ink)] shrink-0 mt-0.5" />
+          ) : status?.error ? (
+            <CloudOff className="w-5 h-5 text-[var(--status-err-ink)] shrink-0 mt-0.5" />
+          ) : (
+            <Cloud className="w-5 h-5 text-[var(--accent-ink)] shrink-0 mt-0.5" />
+          )}
+          <div className="min-w-0">
+            <p className="type-body font-semibold text-[var(--ink-primary)]">
+              {isConnected
+                ? `Connected to Google Cloud (${status?.project_id || 'default project'})`
+                : status?.error
+                ? 'Google Cloud sync configuration error'
+                : 'Running in Local Mode (Google Cloud not connected yet)'}
+            </p>
+            <p className="type-sm text-[var(--ink-secondary)] mt-0.5">
+              {isConnected
+                ? status?.bucket_name
+                  ? `Dossiers sync to Firestore and label photos sync to Cloud Storage bucket "${status.bucket_name}".`
+                  : 'Dossiers sync to Firestore. Add GCS_BUCKET_NAME to also sync label photos across restarts.'
+                : status?.error
+                ? status.error
+                : 'Your vetting records currently save to local storage + browser backup. Connect Google Cloud in 2 minutes so every officer and device stays synced permanently.'}
+            </p>
+          </div>
+        </div>
+
+        <ol className="space-y-3">
+          {steps.map((s) => (
+            <li
+              key={s.n}
+              className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[var(--surface-page)] border border-[var(--border-subtle)]"
+            >
+              <span className="w-6 h-6 rounded-full bg-[var(--accent-primary)] text-white text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                {s.n}
+              </span>
+              <div className="min-w-0">
+                <p className="type-sm font-semibold text-[var(--ink-primary)]">{s.title}</p>
+                <p className="type-sm text-[var(--ink-secondary)] mt-0.5">{s.body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--border-subtle)] space-y-1.5">
+          <p className="text-[12px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            Required Secret Names
+          </p>
+          <div className="flex flex-wrap gap-2 font-mono text-[12px] text-[var(--ink-primary)]">
+            <code className="px-2.5 py-1 rounded-md bg-[var(--surface-sheet)] border border-[var(--border-subtle)]">
+              GOOGLE_SERVICE_ACCOUNT_JSON
+            </code>
+            <code className="px-2.5 py-1 rounded-md bg-[var(--surface-sheet)] border border-[var(--border-subtle)]">
+              GCS_BUCKET_NAME
+            </code>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
+          <a
+            href="https://console.firebase.google.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4"
+          >
+            <span>Open Firebase / Google Cloud Console</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white type-sm font-semibold transition-colors cursor-pointer"
+          >
+            Done
+          </button>
         </div>
       </div>
     </ModalShell>
