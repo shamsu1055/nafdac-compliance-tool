@@ -1,14 +1,29 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { Check, X } from 'lucide-react';
 import type {
   AnalysisSummary,
-  CloudSyncStatus,
   ComplianceAnalysis,
   ComplianceIssue,
   IssueSeverity,
   RegulationRecord,
   UsageSnapshot,
 } from '../shared/types.ts';
+import {
+  auth,
+  FIREBASE_PROJECT_ID,
+  getFirestoreUpgradeUrl,
+  isQuotaExceededError,
+  signInWithGoogle,
+  signOutFromGoogle,
+} from './firebase.ts';
+import {
+  deleteCloudAnalysis,
+  ensureUserProfile,
+  saveUserPreferences,
+  subscribeCloudAnalyses,
+  upsertCloudAnalysis,
+} from './utils/firebaseSync.ts';
 import { AdvisoryReportView } from './components/AdvisoryReportView.tsx';
 import type { BatchQueueItem } from './components/BatchQueuePanel.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
@@ -26,6 +41,32 @@ import { ResultsView } from './components/ResultsView.tsx';
 import { type AppView, TopHeader } from './components/TopHeader.tsx';
 
 const LOCAL_ARCHIVE_KEY = 'nafdac_local_archive_v1';
+const GAZETTE_BOOKMARKS_KEY = 'nafdac_gazette_bookmarks_v1';
+
+function readLocalBookmarks(): string[] {
+  try {
+    const raw = localStorage.getItem(GAZETTE_BOOKMARKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function toSummary(a: ComplianceAnalysis): AnalysisSummary {
+  return {
+    id: a.id,
+    product_name: a.product_name,
+    brand_name: a.brand_name,
+    product_category: a.product_category,
+    compliance_status: a.compliance_status,
+    issues_count: Array.isArray(a.issues) ? a.issues.length : 0,
+    file_name: a.file_name,
+    created_at: a.created_at,
+    updated_at: a.updated_at,
+  };
+}
 
 function readLocalArchive(): ComplianceAnalysis[] {
   try {
@@ -95,10 +136,25 @@ export default function App() {
   const [regulationsLoading, setRegulationsLoading] = useState(true);
   const [usageSnapshot, setUsageSnapshot] = useState<UsageSnapshot | null>(null);
   const [usageLoading, setUsageLoading] = useState(true);
-  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus | null>(null);
+
+  // Firebase Auth + Real-Time Firestore Cloud Sync state
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [profileReady, setProfileReady] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [cloudAnalysesMap, setCloudAnalysesMap] = useState<Record<string, ComplianceAnalysis>>({});
+  const cloudAnalysesMapRef = useRef<Record<string, ComplianceAnalysis>>({});
+  const [cloudLastSyncedAt, setCloudLastSyncedAt] = useState<string | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [cloudIsQuotaError, setCloudIsQuotaError] = useState(false);
+  const [syncedBookmarks, setSyncedBookmarks] = useState<string[] | undefined>(undefined);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [cloudSetupOpen, setCloudSetupOpen] = useState(false);
   const [isSavingEdits, setIsSavingEdits] = useState(false);
+
+  useEffect(() => {
+    cloudAnalysesMapRef.current = cloudAnalysesMap;
+  }, [cloudAnalysesMap]);
 
   // Modals & toast feedback
   const [selectedRegulation, setSelectedRegulation] = useState<string | null>(null);
@@ -172,49 +228,308 @@ export default function App() {
     }
   }, []);
 
-  const fetchCloudStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/cloud/status');
-      if (res.ok) {
-        const data = (await res.json()) as CloudSyncStatus;
-        setCloudStatus(data);
-      }
-    } catch {
-      // ignore offline check
-    }
-  }, []);
-
   useEffect(() => {
     fetchHistory();
     fetchRegulations();
     fetchUsage();
-    fetchCloudStatus();
-  }, [fetchHistory, fetchRegulations, fetchUsage, fetchCloudStatus]);
+  }, [fetchHistory, fetchRegulations, fetchUsage]);
+
+  const formatCloudError = useCallback((err: unknown): { message: string; quota: boolean } => {
+    const quota = isQuotaExceededError(err);
+    if (quota) {
+      return {
+        quota: true,
+        message:
+          'Daily Firestore free-tier quota exceeded. Quota resets at midnight Pacific time, or you can upgrade your Firebase plan.',
+      };
+    }
+    const raw = err instanceof Error ? err.message : String(err);
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.error === 'string') {
+        return { quota: false, message: parsed.error };
+      }
+    } catch {
+      // plain string
+    }
+    return { quota: false, message: raw || 'Firebase Cloud Sync encountered an error.' };
+  }, []);
+
+  // Auth Readiness Gate: subscribe to Firebase Auth and ensure parent /users/{uid} exists
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!active) return;
+      setFirebaseUser(user);
+      setAuthReady(true);
+
+      if (!user) {
+        setProfileReady(false);
+        setCloudAnalysesMap({});
+        setCloudLastSyncedAt(null);
+        setCloudSyncError(null);
+        setCloudIsQuotaError(false);
+        setSyncedBookmarks(undefined);
+        return;
+      }
+
+      setProfileReady(false);
+      setCloudSyncError(null);
+      setCloudIsQuotaError(false);
+
+      try {
+        const localTheme: 'light' | 'dark' = document.documentElement.classList.contains('dark')
+          ? 'dark'
+          : 'light';
+        const localMarks = readLocalBookmarks();
+        const profile = await ensureUserProfile(user, {
+          theme: localTheme,
+          gazetteBookmarks: localMarks,
+        });
+        if (!active) return;
+
+        if (Array.isArray(profile.gazetteBookmarks)) {
+          const mergedMarks = Array.from(new Set([...profile.gazetteBookmarks, ...localMarks])).slice(0, 70);
+          setSyncedBookmarks(mergedMarks);
+          try {
+            localStorage.setItem(GAZETTE_BOOKMARKS_KEY, JSON.stringify(mergedMarks));
+          } catch {
+            // ignore
+          }
+          if (mergedMarks.length > profile.gazetteBookmarks.length) {
+            void saveUserPreferences(user.uid, { gazetteBookmarks: mergedMarks }).catch(() => {});
+          }
+        }
+
+        if (profile.theme && profile.theme !== localTheme) {
+          const nextDark = profile.theme === 'dark';
+          setIsDark(nextDark);
+          document.documentElement.classList.toggle('dark', nextDark);
+          try {
+            localStorage.setItem('nafdac_theme', profile.theme);
+          } catch {
+            // ignore
+          }
+        }
+
+        setProfileReady(true);
+      } catch (err) {
+        if (!active) return;
+        const formatted = formatCloudError(err);
+        setCloudSyncError(formatted.message);
+        setCloudIsQuotaError(formatted.quota);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [formatCloudError]);
+
+  // Real-time Firestore listener (strictly gated on authReady && uid && profileReady)
+  const firebaseUid = firebaseUser?.uid ?? null;
+  useEffect(() => {
+    if (!authReady || !firebaseUid || !profileReady) return;
+
+    const unsubscribe = subscribeCloudAnalyses(
+      firebaseUid,
+      (records) => {
+        const map: Record<string, ComplianceAnalysis> = {};
+        for (const rec of records) {
+          map[rec.id] = rec;
+        }
+        setCloudAnalysesMap(map);
+        setCloudLastSyncedAt(new Date().toISOString());
+        setCloudSyncError(null);
+        setCloudIsQuotaError(false);
+
+        // Live-refresh the currently open dossier if updated from another device
+        setActiveAnalysis((curr) => {
+          if (!curr) return curr;
+          const incoming = map[curr.id];
+          if (!incoming) return curr;
+          if (incoming.updated_at && curr.updated_at && incoming.updated_at > curr.updated_at) {
+            return {
+              ...incoming,
+              has_artwork: curr.has_artwork,
+              artwork_count: curr.artwork_count ?? incoming.artwork_count,
+              artwork_mimes: curr.artwork_mimes ?? incoming.artwork_mimes,
+            };
+          }
+          return curr;
+        });
+      },
+      (err) => {
+        const formatted = formatCloudError(err);
+        setCloudSyncError(formatted.message);
+        setCloudIsQuotaError(formatted.quota);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, firebaseUid, profileReady, formatCloudError]);
+
+  // Unified Archive: merges local SQLite summaries with live Firestore cloud dossiers
+  const mergedHistoryList = useMemo<AnalysisSummary[]>(() => {
+    const byId = new Map<string, AnalysisSummary>();
+    for (const item of historyList) {
+      byId.set(item.id, item);
+    }
+    for (const cloudRec of Object.values(cloudAnalysesMap) as ComplianceAnalysis[]) {
+      const cloudSummary = toSummary(cloudRec);
+      const existing = byId.get(cloudRec.id);
+      if (!existing || (cloudSummary.updated_at || '') >= (existing.updated_at || '')) {
+        byId.set(cloudRec.id, cloudSummary);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at)
+    );
+  }, [historyList, cloudAnalysesMap]);
+
+  const pushToFirebaseIfSignedIn = useCallback(
+    async (record: ComplianceAnalysis) => {
+      if (!firebaseUid || !profileReady) return;
+      try {
+        const knownExists = Boolean(cloudAnalysesMapRef.current[record.id]);
+        await upsertCloudAnalysis(firebaseUid, record, knownExists);
+        setCloudLastSyncedAt(new Date().toISOString());
+        setCloudSyncError(null);
+        setCloudIsQuotaError(false);
+      } catch (err) {
+        const formatted = formatCloudError(err);
+        setCloudSyncError(formatted.message);
+        setCloudIsQuotaError(formatted.quota);
+        if (formatted.quota) {
+          showToast('Firestore daily quota exceeded — saved locally');
+        }
+      }
+    },
+    [firebaseUid, profileReady, formatCloudError, showToast]
+  );
+
+  const handleSignInGoogle = useCallback(async () => {
+    if (isSigningIn) return;
+    setIsSigningIn(true);
+    try {
+      const user = await signInWithGoogle();
+      showToast(`Signed in as ${user.email || user.displayName || 'Google Account'} · Cloud sync active`);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      showToast(err instanceof Error ? err.message : 'Google Sign-In failed.');
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, [isSigningIn, showToast]);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    try {
+      await signOutFromGoogle();
+      setCloudSetupOpen(false);
+      showToast('Signed out · Local archive remains available');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not sign out.');
+    }
+  }, [showToast]);
 
   const handleTriggerCloudSync = async () => {
     if (isSyncingCloud) return;
+    if (!firebaseUid || !profileReady) {
+      await handleSignInGoogle();
+      return;
+    }
+
     setIsSyncingCloud(true);
     try {
-      const res = await fetch('/api/cloud/sync', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Google Cloud sync failed.');
+      // 1. Export all full local SQLite dossiers
+      let localRecords: ComplianceAnalysis[] = [];
+      try {
+        const exportRes = await fetch('/api/analyses/export');
+        if (exportRes.ok) {
+          const exported = await exportRes.json();
+          if (Array.isArray(exported?.analyses)) {
+            localRecords = exported.analyses as ComplianceAnalysis[];
+          }
+        }
+      } catch {
+        // fallback to browser mirror if local export unavailable
+        localRecords = readLocalArchive();
       }
-      if (data.status) setCloudStatus(data.status as CloudSyncStatus);
-      if (Array.isArray(data.analyses)) setHistoryList(data.analyses as AnalysisSummary[]);
-      const pulled = Number(data.pulled || 0);
-      const pushed = Number(data.pushed || 0);
+
+      const cloudMap = cloudAnalysesMapRef.current;
+      const localMap = new Map<string, ComplianceAnalysis>(localRecords.map((r) => [r.id, r]));
+
+      // 2. Push local-only or newer local dossiers up to Firestore
+      let pushed = 0;
+      for (const localRec of localRecords) {
+        const cloudRec = cloudMap[localRec.id];
+        if (!cloudRec || (localRec.updated_at || '') > (cloudRec.updated_at || '')) {
+          await upsertCloudAnalysis(firebaseUid, localRec, Boolean(cloudRec));
+          pushed += 1;
+        }
+      }
+
+      // 3. Pull cloud-only or newer cloud dossiers down into local SQLite
+      const toImportLocally: ComplianceAnalysis[] = [];
+      for (const cloudRec of Object.values(cloudMap) as ComplianceAnalysis[]) {
+        const localRec = localMap.get(cloudRec.id);
+        if (!localRec || (cloudRec.updated_at || '') > (localRec.updated_at || '')) {
+          toImportLocally.push(cloudRec);
+        }
+      }
+
+      let pulled = 0;
+      if (toImportLocally.length > 0) {
+        const importRes = await fetch('/api/analyses/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ analyses: toImportLocally }),
+        });
+        if (importRes.ok) {
+          const data = await importRes.json();
+          if (Array.isArray(data.analyses)) {
+            setHistoryList(data.analyses as AnalysisSummary[]);
+          }
+          pulled = toImportLocally.length;
+        }
+      }
+
+      setCloudLastSyncedAt(new Date().toISOString());
+      setCloudSyncError(null);
+      setCloudIsQuotaError(false);
+
       showToast(
         pulled > 0 || pushed > 0
-          ? `Cloud sync complete (${pulled} pulled, ${pushed} pushed)`
-          : 'Google Cloud archive is up to date'
+          ? `Firebase sync complete (${pulled} pulled, ${pushed} pushed)`
+          : 'Firebase cloud archive is up to date'
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to sync with Google Cloud.');
+      const formatted = formatCloudError(err);
+      setCloudSyncError(formatted.message);
+      setCloudIsQuotaError(formatted.quota);
+      showToast(formatted.message);
     } finally {
       setIsSyncingCloud(false);
     }
   };
+
+  const handleBookmarksChange = useCallback(
+    (nextBookmarks: string[]) => {
+      setSyncedBookmarks(nextBookmarks);
+      if (firebaseUid && profileReady) {
+        void saveUserPreferences(firebaseUid, { gazetteBookmarks: nextBookmarks }).catch((err) => {
+          const formatted = formatCloudError(err);
+          setCloudSyncError(formatted.message);
+          setCloudIsQuotaError(formatted.quota);
+        });
+      }
+    },
+    [firebaseUid, profileReady, formatCloudError]
+  );
 
   // Keep rolling 60-second RPM pace fresh while viewing the landing page
   useEffect(() => {
@@ -262,6 +577,9 @@ export default function App() {
       localStorage.setItem('nafdac_theme', nextDark ? 'dark' : 'light');
     } catch {
       // ignore storage restrictions
+    }
+    if (firebaseUid && profileReady) {
+      void saveUserPreferences(firebaseUid, { theme: nextDark ? 'dark' : 'light' }).catch(() => {});
     }
   };
 
@@ -352,6 +670,7 @@ export default function App() {
       const saved = data as ComplianceAnalysis;
       setActiveAnalysis(saved);
       setLocalBackupCount(mirrorAnalysisToLocal(saved).length);
+      void pushToFirebaseIfSignedIn(saved);
       setActiveView('results');
       window.scrollTo({ top: 0, behavior: 'auto' });
       fetchHistory();
@@ -437,6 +756,7 @@ export default function App() {
 
         const saved = data as ComplianceAnalysis;
         setLocalBackupCount(mirrorAnalysisToLocal(saved).length);
+        void pushToFirebaseIfSignedIn(saved);
         setBatchItems((prev) =>
           prev.map((x) => (x.id === item.id ? { ...x, status: 'done', analysis: saved } : x))
         );
@@ -481,20 +801,54 @@ export default function App() {
   };
 
   const handleOpenSavedAnalysis = async (id: string) => {
+    const cloudFallback = cloudAnalysesMapRef.current[id];
     try {
       const res = await fetch(`/api/analyses/${encodeURIComponent(id)}`);
-      const data = await res.json();
       if (!res.ok) {
+        if (cloudFallback) {
+          // Hydrate cloud-synced dossier into local SQLite transparently so edits & exports work
+          setSelectedFiles([]);
+          setActiveAnalysis(cloudFallback);
+          setLocalBackupCount(mirrorAnalysisToLocal(cloudFallback).length);
+          setActiveView('results');
+          window.scrollTo({ top: 0, behavior: 'auto' });
+          void fetch('/api/analyses/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ analyses: [cloudFallback] }),
+          }).then(() => fetchHistory()).catch(() => {});
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Could not load saved analysis.');
       }
-      // Clear current upload preview since this is a previously archived record
+
+      const data = await res.json();
       setSelectedFiles([]);
-      const loaded = data as ComplianceAnalysis;
+      let loaded = data as ComplianceAnalysis;
+
+      // Prefer newer cloud-synced edits while preserving local artwork presence
+      if (cloudFallback && (cloudFallback.updated_at || '') > (loaded.updated_at || '')) {
+        loaded = {
+          ...cloudFallback,
+          has_artwork: loaded.has_artwork,
+          artwork_count: loaded.artwork_count ?? cloudFallback.artwork_count,
+          artwork_mimes: loaded.artwork_mimes ?? cloudFallback.artwork_mimes,
+        };
+      }
+
       setActiveAnalysis(loaded);
       setLocalBackupCount(mirrorAnalysisToLocal(loaded).length);
       setActiveView('results');
       window.scrollTo({ top: 0, behavior: 'auto' });
     } catch (err) {
+      if (cloudFallback) {
+        setSelectedFiles([]);
+        setActiveAnalysis(cloudFallback);
+        setActiveView('results');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return;
+      }
       showToast(err instanceof Error ? err.message : 'Failed to open saved analysis.');
     }
   };
@@ -515,6 +869,7 @@ export default function App() {
       const updated = data as ComplianceAnalysis;
       setActiveAnalysis(updated);
       setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+      void pushToFirebaseIfSignedIn(updated);
       fetchHistory();
       showToast('Compliance findings updated');
     } catch (err) {
@@ -544,6 +899,7 @@ export default function App() {
       const updated = data as ComplianceAnalysis;
       setActiveAnalysis(updated);
       setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+      void pushToFirebaseIfSignedIn(updated);
       fetchHistory();
       showToast('Product details updated');
       return true;
@@ -567,6 +923,7 @@ export default function App() {
         const updated = (await res.json()) as ComplianceAnalysis;
         setActiveAnalysis(updated);
         setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+        void pushToFirebaseIfSignedIn(updated);
       }
     } catch {
       // keep optimistic UI state
@@ -589,6 +946,7 @@ export default function App() {
       const updated = data as ComplianceAnalysis;
       setActiveAnalysis(updated);
       setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+      void pushToFirebaseIfSignedIn(updated);
       showToast('Internal officer notes saved');
       return true;
     } catch (err) {
@@ -631,6 +989,11 @@ export default function App() {
       throw new Error(data.error || 'Could not import backup records.');
     }
     setHistoryList(data.analyses || []);
+    if (firebaseUid && profileReady) {
+      for (const rec of analyses) {
+        void pushToFirebaseIfSignedIn(rec);
+      }
+    }
     showToast(`Restored ${data.imported} vetting ${data.imported === 1 ? 'record' : 'records'}`);
   };
 
@@ -694,11 +1057,17 @@ export default function App() {
 
   const handleDeleteSavedAnalysis = async (id: string) => {
     try {
-      const res = await fetch(`/api/analyses/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        throw new Error('Could not delete inspection record.');
+      const existsLocally = historyList.some((item) => item.id === id);
+      if (existsLocally) {
+        const res = await fetch(`/api/analyses/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok && res.status !== 404) {
+          throw new Error('Could not delete inspection record.');
+        }
+      }
+      if (firebaseUid && profileReady && cloudAnalysesMapRef.current[id]) {
+        await deleteCloudAnalysis(firebaseUid, id);
       }
       setHistoryList((prev) => prev.filter((item) => item.id !== id));
       setLocalBackupCount(removeAnalysisFromLocal(id).length);
@@ -722,13 +1091,18 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[var(--surface-page)] text-[var(--ink-primary)]">
       {activeView === 'landing' ? (
         <CurvedStudioHero
-          historyCount={historyList.length}
+          historyCount={mergedHistoryList.length}
           isDark={isDark}
           isExiting={isExitingHero}
           isReturning={morphOrigin === 'to-hero'}
+          firebaseUser={firebaseUser}
+          authReady={authReady}
+          isSigningIn={isSigningIn}
           onSelectView={handleTransitionFromHero}
           onStartVetting={() => handleTransitionFromHero('inspector')}
           onSelectRegulation={setSelectedRegulation}
+          onOpenCloudSync={() => setCloudSetupOpen(true)}
+          onSignInGoogle={handleSignInGoogle}
           onToggleTheme={handleToggleTheme}
         />
       ) : (
@@ -740,8 +1114,11 @@ export default function App() {
           <TopHeader
             activeView={activeView}
             hasActiveAnalysis={Boolean(activeAnalysis)}
-            historyCount={historyList.length}
+            historyCount={mergedHistoryList.length}
             isDark={isDark}
+            firebaseUser={firebaseUser}
+            authReady={authReady}
+            isSigningIn={isSigningIn}
             onBrandClick={handleBrandClick}
             onSelectView={handleSelectView}
             onStartNewInspection={handleStartNewInspection}
@@ -751,6 +1128,8 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'auto' });
             }}
             onOpenQuickGuide={() => setQuickGuideOpen(true)}
+            onOpenCloudSync={() => setCloudSetupOpen(true)}
+            onSignInGoogle={handleSignInGoogle}
             onToggleTheme={handleToggleTheme}
           />
 
@@ -766,7 +1145,7 @@ export default function App() {
                   previewUrls={previewUrls}
                   isAnalyzing={isAnalyzing}
                   errorMessage={analyzeError}
-                  recentAnalyses={historyList}
+                  recentAnalyses={mergedHistoryList}
                   usage={usageSnapshot}
                   usageLoading={usageLoading}
                   batchItems={batchItems}
@@ -807,6 +1186,7 @@ export default function App() {
                   onAnalysisUpdated={(updated) => {
                     setActiveAnalysis(updated);
                     setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+                    void pushToFirebaseIfSignedIn(updated);
                     fetchHistory();
                     fetchUsage();
                   }}
@@ -832,11 +1212,17 @@ export default function App() {
 
               {activeView === 'history' && (
                 <HistoryView
-                  analyses={historyList}
+                  analyses={mergedHistoryList}
                   loading={historyLoading}
                   localBackupCount={localBackupCount}
-                  cloudStatus={cloudStatus}
+                  firebaseUser={firebaseUser}
+                  authReady={authReady}
+                  isSigningIn={isSigningIn}
+                  cloudSyncedCount={Object.keys(cloudAnalysesMap).length}
+                  cloudLastSyncedAt={cloudLastSyncedAt}
+                  cloudSyncError={cloudSyncError}
                   isSyncingCloud={isSyncingCloud}
+                  onSignInGoogle={handleSignInGoogle}
                   onSyncCloud={handleTriggerCloudSync}
                   onOpenCloudSetup={() => setCloudSetupOpen(true)}
                   onOpenAnalysis={handleOpenSavedAnalysis}
@@ -853,6 +1239,8 @@ export default function App() {
                   regulations={regulations}
                   loading={regulationsLoading}
                   initialFocusSection={gazetteFocusSection}
+                  syncedBookmarks={syncedBookmarks}
+                  onBookmarksChange={handleBookmarksChange}
                   onClearInitialFocus={() => setGazetteFocusSection(null)}
                   onNotify={showToast}
                 />
@@ -911,7 +1299,23 @@ export default function App() {
       {quickGuideOpen && <QuickGuideModal onClose={() => setQuickGuideOpen(false)} />}
 
       {cloudSetupOpen && (
-        <CloudSyncSetupModal status={cloudStatus} onClose={() => setCloudSetupOpen(false)} />
+        <CloudSyncSetupModal
+          user={firebaseUser}
+          authReady={authReady}
+          isSigningIn={isSigningIn}
+          isSyncing={isSyncingCloud}
+          syncedCount={Object.keys(cloudAnalysesMap).length}
+          bookmarksCount={syncedBookmarks?.length ?? readLocalBookmarks().length}
+          lastSyncedAt={cloudLastSyncedAt}
+          syncError={cloudSyncError}
+          projectId={FIREBASE_PROJECT_ID}
+          upgradeUrl={getFirestoreUpgradeUrl()}
+          isQuotaError={cloudIsQuotaError}
+          onSignIn={handleSignInGoogle}
+          onSignOut={handleSignOutGoogle}
+          onSyncNow={handleTriggerCloudSync}
+          onClose={() => setCloudSetupOpen(false)}
+        />
       )}
 
       {/* Subtle Toast Notification */}

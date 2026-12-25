@@ -33,6 +33,8 @@ interface RegulationsLibraryViewProps {
   regulations: RegulationRecord[];
   loading: boolean;
   initialFocusSection?: string | null;
+  syncedBookmarks?: string[];
+  onBookmarksChange?: (nextBookmarks: string[]) => void;
   onClearInitialFocus?: () => void;
   onNotify?: (message: string) => void;
 }
@@ -104,6 +106,8 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
   regulations,
   loading,
   initialFocusSection,
+  syncedBookmarks,
+  onBookmarksChange,
   onClearInitialFocus,
   onNotify,
 }) => {
@@ -118,6 +122,9 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
   const [showBackToTop, setShowBackToTop] = useState(false);
 
   const [bookmarkedSections, setBookmarkedSections] = useState<Set<string>>(() => {
+    if (Array.isArray(syncedBookmarks)) {
+      return new Set(syncedBookmarks);
+    }
     if (typeof window === 'undefined') return new Set();
     try {
       const raw = localStorage.getItem(BOOKMARKS_STORAGE_KEY);
@@ -128,6 +135,11 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
       return new Set();
     }
   });
+
+  useEffect(() => {
+    if (!Array.isArray(syncedBookmarks)) return;
+    setBookmarkedSections(new Set(syncedBookmarks));
+  }, [syncedBookmarks]);
 
   const [textScale, setTextScale] = useState<TextScale>(() => {
     if (typeof window === 'undefined') return 'standard';
@@ -446,11 +458,13 @@ export const RegulationsLibraryView: React.FC<RegulationsLibraryViewProps> = ({
       } else {
         next.delete(sectionNumber);
       }
+      const nextArr = Array.from(next);
       try {
-        localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(Array.from(next)));
+        localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(nextArr));
       } catch {
         // ignore storage errors
       }
+      onBookmarksChange?.(nextArr);
       onNotify?.(added ? `Bookmarked ${sectionNumber}` : `Removed bookmark for ${sectionNumber}`);
       return next;
     });

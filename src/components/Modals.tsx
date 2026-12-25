@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, CheckCircle2, Cloud, CloudOff, ExternalLink, Loader2, X } from 'lucide-react';
 import type {
-  CloudSyncStatus,
   ComplianceIssue,
   IssueSeverity,
   RegulationRecord,
@@ -464,129 +463,236 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ onClose }) => 
   );
 };
 
-/* --- 5. Google Cloud Sync Setup & Status Modal --- */
+/* --- 5. Firebase Cloud Sync & Google Account Modal --- */
 interface CloudSyncSetupModalProps {
-  status: CloudSyncStatus | null;
+  user: {
+    uid: string;
+    displayName: string | null;
+    email: string | null;
+    photoURL: string | null;
+  } | null;
+  authReady: boolean;
+  isSigningIn: boolean;
+  isSyncing: boolean;
+  syncedCount: number;
+  bookmarksCount: number;
+  lastSyncedAt: string | null;
+  syncError: string | null;
+  projectId: string;
+  upgradeUrl: string;
+  isQuotaError: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onSyncNow: () => void;
   onClose: () => void;
 }
 
-export const CloudSyncSetupModal: React.FC<CloudSyncSetupModalProps> = ({ status, onClose }) => {
-  const isConnected = Boolean(status?.connected);
+export const CloudSyncSetupModal: React.FC<CloudSyncSetupModalProps> = ({
+  user,
+  authReady,
+  isSigningIn,
+  isSyncing,
+  syncedCount,
+  bookmarksCount,
+  lastSyncedAt,
+  syncError,
+  projectId,
+  upgradeUrl,
+  isQuotaError,
+  onSignIn,
+  onSignOut,
+  onSyncNow,
+  onClose,
+}) => {
+  const isSignedIn = Boolean(user);
 
-  const steps = [
+  const syncedItems = [
     {
       n: '1',
-      title: 'Create or open a free Google Cloud / Firebase project',
-      body: 'Go to console.firebase.google.com (uses your Google account, free Spark tier is plenty). Click "Add project" or open your existing project.',
+      title: 'Vetting dossiers & regulatory findings',
+      body: 'Every label inspection, detected ingredient list, NAFDAC citation, and compliance directive stays synced in real time across your devices.',
     },
     {
       n: '2',
-      title: 'Enable Firestore Database & Cloud Storage',
-      body: 'In the left sidebar, open Build -> Firestore Database -> Create database (Standard, default location). Optionally open Build -> Storage -> Get started to also sync label photos.',
+      title: 'Officer notes, checklists & resubmission verdicts',
+      body: 'Internal reviewing officer remarks, checked-off revision checklists, and resubmission diff outcomes persist automatically even across server restarts.',
     },
     {
       n: '3',
-      title: 'Download your Service Account JSON key',
-      body: 'Click the gear icon -> Project settings -> Service accounts -> "Generate new private key". This downloads a small .json file.',
-    },
-    {
-      n: '4',
-      title: 'Paste 2 secrets into Google AI Studio (or Render)',
-      body: 'In Settings -> Secrets / Environment Variables for ai-officer-chp.ai.studio, add GOOGLE_SERVICE_ACCOUNT_JSON (paste the JSON file contents) and optionally GCS_BUCKET_NAME (your bucket name, e.g. my-project.firebasestorage.app), then redeploy.',
+      title: 'Gazette bookmarks & studio theme',
+      body: 'Your pinned 2021 Cosmetics Labelling Regulation clauses and Mint / Dark studio preference follow your Google account.',
     },
   ];
 
+  const initials = (user?.displayName || user?.email || 'NA')
+    .split(/\s+|@/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+
   return (
     <ModalShell
-      title="Google Cloud sync"
-      subtitle="Firestore dossier archive + Cloud Storage artwork backup"
+      title="Firebase Cloud Sync"
+      subtitle="Google Sign-In · Real-time cross-device archive sync"
       serifTitle
-      maxWidthClass="max-w-2xl"
+      maxWidthClass="max-w-xl"
       onClose={onClose}
     >
-      <div className="space-y-5 max-h-[72vh] overflow-y-auto pr-1">
-        {/* Current connection status banner */}
+      <div className="space-y-5 max-h-[74vh] overflow-y-auto pr-1">
+        {/* Account & Sync Banner */}
         <div
-          className={`p-4 rounded-xl border flex items-start gap-3 ${
-            isConnected
-              ? 'bg-[var(--status-ok-bg)]/60 border-[var(--accent-primary)]/30'
-              : status?.error
+          className={`p-4 rounded-xl border flex items-start gap-3.5 ${
+            syncError
               ? 'bg-[var(--status-err-bg)]/60 border-[var(--status-err-ink)]/30'
+              : isSignedIn
+              ? 'bg-[var(--status-ok-bg)]/60 border-[var(--accent-primary)]/30'
               : 'bg-[var(--surface-page)] border-[var(--border-subtle)]'
           }`}
         >
-          {isConnected ? (
-            <CheckCircle2 className="w-5 h-5 text-[var(--status-ok-ink)] shrink-0 mt-0.5" />
-          ) : status?.error ? (
+          {isSignedIn ? (
+            user?.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={user.displayName || 'Officer account'}
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+              />
+            ) : (
+              <span className="w-10 h-10 rounded-full bg-[var(--accent-primary)] text-white type-sm font-bold flex items-center justify-center shrink-0">
+                {initials}
+              </span>
+            )
+          ) : syncError ? (
             <CloudOff className="w-5 h-5 text-[var(--status-err-ink)] shrink-0 mt-0.5" />
           ) : (
             <Cloud className="w-5 h-5 text-[var(--accent-ink)] shrink-0 mt-0.5" />
           )}
-          <div className="min-w-0">
-            <p className="type-body font-semibold text-[var(--ink-primary)]">
-              {isConnected
-                ? `Connected to Google Cloud (${status?.project_id || 'default project'})`
-                : status?.error
-                ? 'Google Cloud sync configuration error'
-                : 'Running in Local Mode (Google Cloud not connected yet)'}
+
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="type-body font-semibold text-[var(--ink-primary)] truncate">
+                {isSignedIn
+                  ? user?.displayName || user?.email || 'Signed in with Google'
+                  : 'Sign in with Google to enable cloud sync'}
+              </p>
+              {isSignedIn && !syncError && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-primary)]/12 text-[var(--accent-ink)] text-[11px] font-semibold">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Live
+                </span>
+              )}
+            </div>
+            <p className="type-sm text-[var(--ink-secondary)] mt-0.5 break-words">
+              {syncError ? (
+                syncError
+              ) : isSignedIn ? (
+                <>
+                  {user?.email} · {syncedCount} {syncedCount === 1 ? 'dossier' : 'dossiers'} synced
+                  {bookmarksCount > 0 ? ` · ${bookmarksCount} Gazette bookmarks` : ''}
+                  {lastSyncedAt
+                    ? ` · Updated ${new Date(lastSyncedAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}`
+                    : ''}
+                </>
+              ) : (
+                'Right now dossiers save locally on this server and browser. Sign in with your Google account to sync your archive securely across devices.'
+              )}
             </p>
-            <p className="type-sm text-[var(--ink-secondary)] mt-0.5">
-              {isConnected
-                ? status?.bucket_name
-                  ? `Dossiers sync to Firestore and label photos sync to Cloud Storage bucket "${status.bucket_name}".`
-                  : 'Dossiers sync to Firestore. Add GCS_BUCKET_NAME to also sync label photos across restarts.'
-                : status?.error
-                ? status.error
-                : 'Your vetting records currently save to local storage + browser backup. Connect Google Cloud in 2 minutes so every officer and device stays synced permanently.'}
-            </p>
+            {isQuotaError && (
+              <a
+                href={upgradeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 mt-2 type-sm font-semibold text-[var(--accent-ink)] hover:underline"
+              >
+                <span>Open Firestore usage &amp; upgrade options</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
           </div>
         </div>
 
-        <ol className="space-y-3">
-          {steps.map((s) => (
+        {/* Primary Action Row */}
+        {!isSignedIn ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[var(--accent-tint)]/55 border border-[var(--accent-primary)]/25">
+            <div className="min-w-0">
+              <p className="type-sm font-semibold text-[var(--ink-primary)]">
+                Private per-officer Firestore archive
+              </p>
+              <p className="text-[12.5px] text-[var(--ink-secondary)] mt-0.5">
+                Only your verified Google account can read or modify your synced dossiers.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!authReady || isSigningIn}
+              onClick={onSignIn}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white type-sm font-semibold transition-colors cursor-pointer shrink-0"
+            >
+              {isSigningIn ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Cloud className="w-4 h-4" />
+              )}
+              <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[var(--surface-page)] border border-[var(--border-subtle)]">
+            <div className="text-[12.5px] text-[var(--ink-muted)] truncate">
+              Firebase project: <span className="font-mono text-[var(--ink-secondary)]">{projectId}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={onSyncNow}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white type-sm font-semibold transition-colors cursor-pointer"
+              >
+                {isSyncing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isSyncing ? 'Syncing...' : 'Sync archive now'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="px-3.5 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-sheet)] hover:bg-[var(--surface-subtle)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* What Syncs Overview */}
+        <ol className="space-y-2.5">
+          {syncedItems.map((s) => (
             <li
               key={s.n}
-              className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[var(--surface-page)] border border-[var(--border-subtle)]"
+              className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--surface-page)] border border-[var(--border-subtle)]"
             >
-              <span className="w-6 h-6 rounded-full bg-[var(--accent-primary)] text-white text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+              <span className="w-6 h-6 rounded-full bg-[var(--accent-tint)] text-[var(--accent-ink)] text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5">
                 {s.n}
               </span>
               <div className="min-w-0">
                 <p className="type-sm font-semibold text-[var(--ink-primary)]">{s.title}</p>
-                <p className="type-sm text-[var(--ink-secondary)] mt-0.5">{s.body}</p>
+                <p className="text-[13px] leading-[1.5] text-[var(--ink-secondary)] mt-0.5">{s.body}</p>
               </div>
             </li>
           ))}
         </ol>
 
-        <div className="p-3.5 rounded-xl bg-[var(--surface-subtle)]/70 border border-[var(--border-subtle)] space-y-1.5">
-          <p className="text-[12px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Required Secret Names
-          </p>
-          <div className="flex flex-wrap gap-2 font-mono text-[12px] text-[var(--ink-primary)]">
-            <code className="px-2.5 py-1 rounded-md bg-[var(--surface-sheet)] border border-[var(--border-subtle)]">
-              GOOGLE_SERVICE_ACCOUNT_JSON
-            </code>
-            <code className="px-2.5 py-1 rounded-md bg-[var(--surface-sheet)] border border-[var(--border-subtle)]">
-              GCS_BUCKET_NAME
-            </code>
-          </div>
-        </div>
+        <p className="text-[12px] leading-[1.5] text-[var(--ink-muted)]">
+          Note: To stay fast and within Firestore document size limits, structured compliance reports, citations, notes, and checklists sync to Firebase while full-resolution raw packaging image files remain on the local server.
+        </p>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
-          <a
-            href="https://console.firebase.google.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4"
-          >
-            <span>Open Firebase / Google Cloud Console</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+        <div className="flex items-center justify-end pt-2 border-t border-[var(--border-subtle)]">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white type-sm font-semibold transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--border-subtle)]/70 text-[var(--ink-primary)] type-sm font-semibold transition-colors cursor-pointer"
           >
             Done
           </button>

@@ -1,0 +1,334 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (default deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isBoundedIntList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is int);
+    }
+
+    function isBoundedMapList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // =========================================================================
+    // Validation Blueprint: UserProfile (/users/{userId})
+    // =========================================================================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'displayName',
+          'email',
+          'photoURL',
+          'theme',
+          'gazetteBookmarks',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && (!('theme' in data) || (data.theme is string && data.theme.size() <= 10 && data.theme in ['light', 'dark']))
+        && (!('gazetteBookmarks' in data) || isBoundedStringList(data.gazetteBookmarks, 70))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Validation Blueprint: SyncedAnalysis (/users/{userId}/analyses/{analysisId})
+    // =========================================================================
+
+    function isValidResubmissionMap(val) {
+      return val == null || (
+        val is map
+        && val.keys().hasAll([
+          'checked_at',
+          'revised_file_name',
+          'overall_verdict',
+          'summary',
+          'item_verdicts',
+          'new_issues',
+          'resolved_correction_indices'
+        ])
+        && val.keys().hasOnly([
+          'checked_at',
+          'revised_file_name',
+          'overall_verdict',
+          'summary',
+          'item_verdicts',
+          'new_issues',
+          'resolved_correction_indices',
+          'has_revised_artwork'
+        ])
+        && val.checked_at is string && val.checked_at.size() <= 40
+        && val.revised_file_name is string && val.revised_file_name.size() <= 260
+        && val.overall_verdict is string && val.overall_verdict.size() <= 40
+        && val.overall_verdict in ['Ready for Approval', 'Requires Further Revision']
+        && val.summary is string && val.summary.size() <= 4000
+        && isBoundedMapList(val.item_verdicts, 60)
+        && isBoundedMapList(val.new_issues, 30)
+        && isBoundedIntList(val.resolved_correction_indices, 60)
+        && (!('has_revised_artwork' in val) || val.has_revised_artwork is bool)
+      );
+    }
+
+    function isValidSyncedAnalysis(data, userId, analysisId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'product_name',
+          'brand_name',
+          'product_category',
+          'manufacturer_address_detected',
+          'compliance_status',
+          'analysis_reasoning',
+          'issues',
+          'suggested_corrections',
+          'ingredients_list',
+          'key_ingredient_uses',
+          'compliance_directive',
+          'file_name',
+          'file_mime',
+          'created_at',
+          'updated_at',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'product_name',
+          'brand_name',
+          'product_category',
+          'manufacturer_address_detected',
+          'compliance_status',
+          'analysis_reasoning',
+          'issues',
+          'suggested_corrections',
+          'ingredients_list',
+          'key_ingredient_uses',
+          'compliance_directive',
+          'file_name',
+          'file_mime',
+          'artwork_count',
+          'artwork_mimes',
+          'checked_corrections',
+          'officer_notes',
+          'latest_resubmission',
+          'created_at',
+          'updated_at',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == analysisId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.product_name is string && data.product_name.size() >= 1 && data.product_name.size() <= 240
+        && data.brand_name is string && data.brand_name.size() <= 200
+        && data.product_category is string && data.product_category.size() <= 40
+        && data.product_category in ['Cosmetics', 'Household Products', 'Food & Beverages']
+        && data.manufacturer_address_detected is string && data.manufacturer_address_detected.size() <= 600
+        && data.compliance_status is string && data.compliance_status.size() <= 20
+        && data.compliance_status in ['Compliant', 'Non-Compliant']
+        && data.analysis_reasoning is string && data.analysis_reasoning.size() <= 8000
+        && isBoundedMapList(data.issues, 60)
+        && isBoundedStringList(data.suggested_corrections, 60)
+        && isBoundedStringList(data.ingredients_list, 150)
+        && isBoundedMapList(data.key_ingredient_uses, 60)
+        && isBoundedStringList(data.compliance_directive, 60)
+        && data.file_name is string && data.file_name.size() <= 260
+        && data.file_mime is string && data.file_mime.size() <= 100
+        && (!('artwork_count' in data) || (data.artwork_count is int && data.artwork_count >= 0 && data.artwork_count <= 10))
+        && (!('artwork_mimes' in data) || isBoundedStringList(data.artwork_mimes, 10))
+        && (!('checked_corrections' in data) || isBoundedIntList(data.checked_corrections, 60))
+        && (!('officer_notes' in data) || (data.officer_notes is string && data.officer_notes.size() <= 8000))
+        && (!('latest_resubmission' in data) || isValidResubmissionMap(data.latest_resubmission))
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.updated_at is string && data.updated_at.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasActiveParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId}
+    // =========================================================================
+
+    match /users/{userId} {
+      // PII isolation: strictly owner-only get, never list
+      allow get: if isOwner(userId)
+        && isValidId(userId)
+        && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update Google profile details
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt'])
+          // Action: Update studio preferences & Gazette bookmarks
+          || incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'gazetteBookmarks', 'updatedAt'])
+          // Action: Update profile and preferences together
+          || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'theme', 'gazetteBookmarks', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && existing().ownerId == request.auth.uid;
+
+      // =======================================================================
+      // Subcollection: /users/{userId}/analyses/{analysisId}
+      // =======================================================================
+
+      match /analyses/{analysisId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasActiveParentUser(userId);
+
+        // Query Enforcer: checks resource.data.ownerId + request-constant parent gate
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerId == request.auth.uid
+          && hasActiveParentUser(userId);
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && isValidSyncedAnalysis(incoming(), userId, analysisId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasActiveParentUser(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && isValidSyncedAnalysis(incoming(), userId, analysisId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().created_at == existing().created_at
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Update product metadata
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'product_name', 'brand_name', 'manufacturer_address_detected', 'updated_at', 'updatedAt'
+            ])
+            // Action: Update compliance findings & derived status/directive
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'issues', 'compliance_status', 'compliance_directive', 'suggested_corrections', 'checked_corrections', 'updated_at', 'updatedAt'
+            ])
+            // Action: Update checked revision checklist
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'checked_corrections', 'updated_at', 'updatedAt'
+            ])
+            // Action: Update internal officer notes
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'officer_notes', 'updated_at', 'updatedAt'
+            ])
+            // Action: Save resubmission diff verification
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'latest_resubmission', 'checked_corrections', 'updated_at', 'updatedAt'
+            ])
+            // Action: Full dossier cloud reconciliation sync
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'product_name',
+              'brand_name',
+              'product_category',
+              'manufacturer_address_detected',
+              'compliance_status',
+              'analysis_reasoning',
+              'issues',
+              'suggested_corrections',
+              'ingredients_list',
+              'key_ingredient_uses',
+              'compliance_directive',
+              'file_name',
+              'file_mime',
+              'artwork_count',
+              'artwork_mimes',
+              'checked_corrections',
+              'officer_notes',
+              'latest_resubmission',
+              'updated_at',
+              'updatedAt'
+            ])
+          )
+          && hasActiveParentUser(userId);
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && existing().ownerId == request.auth.uid
+          && hasActiveParentUser(userId);
+      }
+    }
+  }
+}

@@ -1,0 +1,213 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private officer account profile and synced NAFDAC CHP Studio preferences (theme and Regulations Gazette bookmarks).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the signed-in officer. Must match the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Officer display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified Google account email address (private PII, owner-only read)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Optional Google avatar URL."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "maxLength": 10,
+          "description": "Preferred studio color theme."
+        },
+        "gazetteBookmarks": {
+          "type": "array",
+          "description": "Bounded list (max 70) of bookmarked Regulations Gazette section numbers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when the officer profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when the officer profile was last updated."
+        }
+      },
+      "required": ["ownerId", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "SyncedAnalysis": {
+      "title": "SyncedAnalysis",
+      "description": "Cloud-synced NAFDAC CHP label compliance vetting dossier including findings, directives, revision checklist, officer notes, and resubmission check verdict (excludes large binary artwork blobs).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique dossier identifier matching the Firestore document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owning officer."
+        },
+        "product_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Detected or officer-edited product name."
+        },
+        "brand_name": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Detected or officer-edited brand name."
+        },
+        "product_category": {
+          "type": "string",
+          "enum": ["Cosmetics", "Household Products", "Food & Beverages"],
+          "maxLength": 40,
+          "description": "NAFDAC CHP regulated product category."
+        },
+        "manufacturer_address_detected": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Manufacturer or local agent address identified on packaging."
+        },
+        "compliance_status": {
+          "type": "string",
+          "enum": ["Compliant", "Non-Compliant"],
+          "maxLength": 20,
+          "description": "Overall regulatory compliance determination."
+        },
+        "analysis_reasoning": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "Detailed statutory compliance assessment summary."
+        },
+        "issues": {
+          "type": "array",
+          "description": "Bounded list (max 60) of compliance deficiency finding maps."
+        },
+        "suggested_corrections": {
+          "type": "array",
+          "description": "Bounded list (max 60) of actionable labelling corrections."
+        },
+        "ingredients_list": {
+          "type": "array",
+          "description": "Bounded list (max 150) of INCI / declared ingredient names."
+        },
+        "key_ingredient_uses": {
+          "type": "array",
+          "description": "Bounded list (max 60) of key ingredient function maps."
+        },
+        "compliance_directive": {
+          "type": "array",
+          "description": "Bounded list (max 60) of formal regulatory directive clauses."
+        },
+        "file_name": {
+          "type": "string",
+          "maxLength": 260,
+          "description": "Original uploaded packaging artwork filename(s)."
+        },
+        "file_mime": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Primary uploaded artwork MIME type."
+        },
+        "artwork_count": {
+          "type": "number",
+          "description": "Number of packaging panels inspected (0 to 10)."
+        },
+        "artwork_mimes": {
+          "type": "array",
+          "description": "Bounded list (max 10) of MIME types for multi-panel uploads."
+        },
+        "checked_corrections": {
+          "type": "array",
+          "description": "Bounded list (max 60) of checked-off correction indices."
+        },
+        "officer_notes": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "Internal NAFDAC reviewing officer remarks."
+        },
+        "latest_resubmission": {
+          "type": "object",
+          "description": "Optional latest resubmission artwork diff verdict map (or null)."
+        },
+        "created_at": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp string when the label was originally vetted."
+        },
+        "updated_at": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp string when the dossier was last updated."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when this cloud dossier was first synced."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when this cloud dossier was last synced."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "product_name",
+        "brand_name",
+        "product_category",
+        "manufacturer_address_detected",
+        "compliance_status",
+        "analysis_reasoning",
+        "issues",
+        "suggested_corrections",
+        "ingredients_list",
+        "key_ingredient_uses",
+        "compliance_directive",
+        "file_name",
+        "file_mime",
+        "created_at",
+        "updated_at",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private officer account profile and studio preferences (strictly owner-only read/write; no listing)."
+    },
+    "/users/{userId}/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/SyncedAnalysis" },
+      "description": "Per-officer cloud-synced NAFDAC label compliance vetting dossiers, gated on parent user ownership."
+    }
+  }
+}

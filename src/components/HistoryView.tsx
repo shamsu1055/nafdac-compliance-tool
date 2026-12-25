@@ -13,14 +13,25 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
-import type { AnalysisSummary, CloudSyncStatus } from '../../shared/types.ts';
+import type { AnalysisSummary } from '../../shared/types.ts';
 
 interface HistoryViewProps {
   analyses: AnalysisSummary[];
   loading: boolean;
   localBackupCount: number;
-  cloudStatus: CloudSyncStatus | null;
+  firebaseUser: {
+    uid: string;
+    displayName: string | null;
+    email: string | null;
+    photoURL: string | null;
+  } | null;
+  authReady: boolean;
+  isSigningIn: boolean;
+  cloudSyncedCount: number;
+  cloudLastSyncedAt: string | null;
+  cloudSyncError: string | null;
   isSyncingCloud: boolean;
+  onSignInGoogle: () => void;
   onSyncCloud: () => void;
   onOpenCloudSetup: () => void;
   onOpenAnalysis: (id: string) => void;
@@ -37,8 +48,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   analyses,
   loading,
   localBackupCount,
-  cloudStatus,
+  firebaseUser,
+  authReady,
+  isSigningIn,
+  cloudSyncedCount,
+  cloudLastSyncedAt,
+  cloudSyncError,
   isSyncingCloud,
+  onSignInGoogle,
   onSyncCloud,
   onOpenCloudSetup,
   onOpenAnalysis,
@@ -160,49 +177,49 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         </div>
       </header>
 
-      {/* Google Cloud Sync Status Strip */}
+      {/* Firebase Cloud Sync Status Strip */}
       <div className="px-5 py-3.5 rounded-2xl bg-[var(--surface-sheet)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          {cloudStatus?.connected ? (
-            <span className="w-8 h-8 rounded-full bg-[var(--status-ok-bg)] text-[var(--status-ok-ink)] flex items-center justify-center shrink-0">
-              <Cloud className="w-4 h-4" />
-            </span>
-          ) : cloudStatus?.error ? (
+          {cloudSyncError ? (
             <span className="w-8 h-8 rounded-full bg-[var(--status-err-bg)] text-[var(--status-err-ink)] flex items-center justify-center shrink-0">
               <CloudOff className="w-4 h-4" />
             </span>
+          ) : firebaseUser ? (
+            <span className="w-8 h-8 rounded-full bg-[var(--status-ok-bg)] text-[var(--status-ok-ink)] flex items-center justify-center shrink-0">
+              <Cloud className="w-4 h-4" />
+            </span>
           ) : (
-            <span className="w-8 h-8 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-muted)] flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 rounded-full bg-[var(--accent-tint)] text-[var(--accent-ink)] flex items-center justify-center shrink-0">
               <Cloud className="w-4 h-4" />
             </span>
           )}
           <div className="min-w-0">
             <p className="type-sm font-semibold text-[var(--ink-primary)] truncate">
-              {cloudStatus?.connected
-                ? `Google Cloud synced${cloudStatus.project_id ? ` · ${cloudStatus.project_id}` : ''}`
-                : cloudStatus?.error
-                ? 'Google Cloud sync needs attention'
-                : 'Local archive mode · Google Cloud sync available'}
+              {cloudSyncError
+                ? 'Firebase Cloud Sync needs attention'
+                : firebaseUser
+                ? `Firebase Cloud Sync active · ${firebaseUser.email || firebaseUser.displayName || 'Google Account'}`
+                : 'Sign in with Google for automatic cloud sync'}
             </p>
             <p className="text-[12px] text-[var(--ink-muted)] truncate">
-              {cloudStatus?.connected
-                ? `${cloudStatus.bucket_name ? 'Firestore + Cloud Storage active' : 'Firestore active'}${
-                    cloudStatus.last_synced_at
-                      ? ` · Last synced ${new Date(cloudStatus.last_synced_at).toLocaleTimeString([], {
+              {cloudSyncError
+                ? cloudSyncError
+                : firebaseUser
+                ? `${cloudSyncedCount} ${cloudSyncedCount === 1 ? 'dossier' : 'dossiers'} synced in Firestore${
+                    cloudLastSyncedAt
+                      ? ` · Updated ${new Date(cloudLastSyncedAt).toLocaleTimeString([], {
                           hour: '2-digit',
                           minute: '2-digit',
                         })}`
                       : ''
                   }`
-                : cloudStatus?.error
-                ? cloudStatus.error
-                : 'Connect Google Cloud Firestore & Storage to sync dossiers and artwork across devices.'}
+                : 'Sync your vetting archive, officer notes, revision checklists, and Gazette bookmarks across devices.'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {cloudStatus?.connected ? (
+          {firebaseUser ? (
             <>
               <button
                 type="button"
@@ -218,18 +235,28 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 onClick={onOpenCloudSetup}
                 className="px-3 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-medium text-[var(--ink-secondary)] transition-colors cursor-pointer"
               >
-                Details
+                Account
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={onOpenCloudSetup}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-tint)]/70 hover:bg-[var(--accent-tint)] text-[var(--accent-ink)] type-sm font-semibold transition-colors cursor-pointer"
-            >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>{cloudStatus?.error ? 'Fix setup' : 'Connect Google Cloud'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={!authReady || isSigningIn}
+                onClick={onSignInGoogle}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white type-sm font-semibold transition-colors cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenCloudSetup}
+                className="px-3 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-medium text-[var(--ink-secondary)] transition-colors cursor-pointer"
+              >
+                Details
+              </button>
+            </>
           )}
         </div>
       </div>

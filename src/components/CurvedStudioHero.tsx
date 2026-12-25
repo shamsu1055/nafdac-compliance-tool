@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { ArrowRight, BookOpen, Cloud, Moon, ShieldCheck, Sun } from 'lucide-react';
 import type { AppView } from './TopHeader.tsx';
 
 export interface CurvedStudioHeroProps {
@@ -7,9 +7,19 @@ export interface CurvedStudioHeroProps {
   isDark: boolean;
   isExiting: boolean;
   isReturning: boolean;
+  firebaseUser: {
+    uid: string;
+    displayName: string | null;
+    email: string | null;
+    photoURL: string | null;
+  } | null;
+  authReady: boolean;
+  isSigningIn: boolean;
   onSelectView: (view: Exclude<AppView, 'landing'>) => void;
   onStartVetting: () => void;
   onSelectRegulation: (section: string) => void;
+  onOpenCloudSync: () => void;
+  onSignInGoogle: () => void;
   onToggleTheme: () => void;
 }
 
@@ -307,9 +317,14 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
   isDark,
   isExiting,
   isReturning,
+  firebaseUser,
+  authReady,
+  isSigningIn,
   onSelectView,
   onStartVetting,
   onSelectRegulation,
+  onOpenCloudSync,
+  onSignInGoogle,
   onToggleTheme,
 }) => {
   const [logoError, setLogoError] = useState(false);
@@ -780,6 +795,24 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={firebaseUser ? onOpenCloudSync : onSignInGoogle}
+              disabled={!firebaseUser && (!authReady || isSigningIn)}
+              aria-label={firebaseUser ? 'Manage Firebase Cloud Sync' : 'Sign in with Google'}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] text-[var(--accent-ink)] overflow-hidden"
+            >
+              {firebaseUser?.photoURL ? (
+                <img
+                  src={firebaseUser.photoURL}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Cloud className="w-4 h-4" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={onToggleTheme}
               aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] text-[var(--ink-secondary)]"
@@ -977,11 +1010,70 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
           </button>
         </nav>
 
-        {/* Right Pill Controls: Theme Switch + Primary Action */}
+        {/* Right Pill Controls: Google Cloud Sync + Theme Switch + Primary Action */}
         <div
           className="justify-self-end flex items-center shrink-0"
           style={{ gap: 'calc(10 * var(--u))' }}
         >
+          {firebaseUser ? (
+            <button
+              type="button"
+              onClick={onOpenCloudSync}
+              title={`Cloud synced as ${firebaseUser.email || 'Google Account'}`}
+              className="inline-flex items-center justify-center rounded-full bg-[var(--surface-sheet)] border border-[var(--accent-primary)]/40 hover:border-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              style={{
+                height: 'calc(40 * var(--u))',
+                paddingLeft: 'calc(7 * var(--u))',
+                paddingRight: 'calc(14 * var(--u))',
+                gap: 'calc(7 * var(--u))',
+                fontSize: 'calc(14 * var(--u))',
+              }}
+            >
+              {firebaseUser.photoURL ? (
+                <img
+                  src={firebaseUser.photoURL}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="rounded-full object-cover shrink-0"
+                  style={{ width: 'calc(26 * var(--u))', height: 'calc(26 * var(--u))' }}
+                />
+              ) : (
+                <span
+                  className="rounded-full bg-[var(--accent-primary)] text-white font-bold flex items-center justify-center shrink-0"
+                  style={{
+                    width: 'calc(26 * var(--u))',
+                    height: 'calc(26 * var(--u))',
+                    fontSize: 'calc(11 * var(--u))',
+                  }}
+                >
+                  {(firebaseUser.displayName || firebaseUser.email || 'U').slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span>Synced</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!authReady || isSigningIn}
+              onClick={onSignInGoogle}
+              title="Sign in with Google for Firebase Cloud Sync"
+              className="inline-flex items-center justify-center rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 text-[var(--ink-primary)] hover:text-[var(--accent-ink)] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              style={{
+                height: 'calc(40 * var(--u))',
+                paddingLeft: 'calc(15 * var(--u))',
+                paddingRight: 'calc(16 * var(--u))',
+                gap: 'calc(7 * var(--u))',
+                fontSize: 'calc(14.5 * var(--u))',
+              }}
+            >
+              <Cloud
+                className="text-[var(--accent-ink)]"
+                style={{ width: 'calc(15 * var(--u))', height: 'calc(15 * var(--u))' }}
+              />
+              <span>{isSigningIn ? 'Signing in...' : 'Sign in'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleTheme}

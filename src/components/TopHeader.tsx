@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Download, HelpCircle, Menu, Moon, Plus, ShieldCheck, Sun, X } from 'lucide-react';
+import { Cloud, Download, HelpCircle, Menu, Moon, Plus, ShieldCheck, Sun, X } from 'lucide-react';
 
 export type AppView = 'landing' | 'inspector' | 'results' | 'advisory' | 'history' | 'regulations';
 
@@ -9,11 +9,21 @@ interface TopHeaderProps {
   hasActiveAnalysis: boolean;
   historyCount: number;
   isDark: boolean;
+  firebaseUser: {
+    uid: string;
+    displayName: string | null;
+    email: string | null;
+    photoURL: string | null;
+  } | null;
+  authReady: boolean;
+  isSigningIn: boolean;
   onBrandClick: () => void;
   onSelectView: (view: Exclude<AppView, 'landing'>) => void;
   onStartNewInspection: () => void;
   onOpenAdvisory: () => void;
   onOpenQuickGuide: () => void;
+  onOpenCloudSync: () => void;
+  onSignInGoogle: () => void;
   onToggleTheme: () => void;
 }
 
@@ -22,11 +32,16 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   hasActiveAnalysis,
   historyCount,
   isDark,
+  firebaseUser,
+  authReady,
+  isSigningIn,
   onBrandClick,
   onSelectView,
   onStartNewInspection,
   onOpenAdvisory,
   onOpenQuickGuide,
+  onOpenCloudSync,
+  onSignInGoogle,
   onToggleTheme,
 }) => {
   const [logoError, setLogoError] = useState(false);
@@ -178,6 +193,41 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             </>
           )}
 
+          {/* Firebase Cloud Sync / Google Account Pill */}
+          {firebaseUser ? (
+            <button
+              type="button"
+              onClick={onOpenCloudSync}
+              title={`Cloud synced as ${firebaseUser.email || firebaseUser.displayName || 'Google Account'}`}
+              className="inline-flex items-center gap-2 h-9 pl-1.5 pr-3 rounded-full bg-[var(--surface-sheet)] border border-[var(--accent-primary)]/35 hover:border-[var(--accent-primary)] text-[var(--ink-primary)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            >
+              {firebaseUser.photoURL ? (
+                <img
+                  src={firebaseUser.photoURL}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <span className="w-6 h-6 rounded-full bg-[var(--accent-primary)] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                  {(firebaseUser.displayName || firebaseUser.email || 'U').slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="hidden lg:inline text-[var(--accent-ink)] font-semibold">Synced</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!authReady || isSigningIn}
+              onClick={onSignInGoogle}
+              title="Sign in with Google for Firebase Cloud Sync"
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 text-[var(--ink-primary)] hover:text-[var(--accent-ink)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            >
+              <Cloud className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>{isSigningIn ? 'Signing in...' : 'Sign in'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenQuickGuide}
@@ -265,6 +315,28 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 <span>New vetting</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                if (firebaseUser) {
+                  onOpenCloudSync();
+                } else {
+                  onSignInGoogle();
+                }
+              }}
+              className="w-full flex items-center gap-2 px-4 py-2.5 rounded-full type-body font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-tint)]/60 transition-colors duration-150 text-left"
+            >
+              <Cloud className="w-4 h-4" />
+              <span>
+                {firebaseUser
+                  ? `Cloud Sync (${firebaseUser.email || 'Connected'})`
+                  : isSigningIn
+                  ? 'Signing in...'
+                  : 'Sign in with Google'}
+              </span>
+            </button>
           </nav>
         </div>
       )}
