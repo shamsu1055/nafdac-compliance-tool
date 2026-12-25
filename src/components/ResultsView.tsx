@@ -5,9 +5,11 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  Crosshair,
   Edit2,
   Eye,
   EyeOff,
+  FileDiff,
   FileText,
   Pin,
   PinOff,
@@ -21,6 +23,7 @@ import {
 import type { ComplianceAnalysis, ComplianceIssue, IssueSeverity } from '../../shared/types.ts';
 import { ArtworkLightboxModal } from './ArtworkLightboxModal.tsx';
 import { RegulationLinkedText } from './RegulationLinkedText.tsx';
+import { ResubmissionDiffModal } from './ResubmissionDiffModal.tsx';
 
 interface ResultsViewProps {
   analysis: ComplianceAnalysis;
@@ -39,6 +42,7 @@ interface ResultsViewProps {
   }) => Promise<boolean>;
   onUpdateCheckedCorrections: (indices: number[]) => void;
   onUpdateOfficerNotes: (notes: string) => Promise<boolean>;
+  onAnalysisUpdated: (updated: ComplianceAnalysis) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -111,6 +115,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onUpdateMetadata,
   onUpdateCheckedCorrections,
   onUpdateOfficerNotes,
+  onAnalysisUpdated,
   onNotify,
 }) => {
   const artworkPanels = useMemo(() => {
@@ -171,6 +176,9 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const [artworkLoadFailed, setArtworkLoadFailed] = useState(false);
   const [pinArtwork, setPinArtwork] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [resubmissionOpen, setResubmissionOpen] = useState(false);
+  const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
+  const [showPins, setShowPins] = useState(true);
 
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('All');
 
@@ -192,6 +200,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setActivePanelIndex(0);
     setArtworkLoadFailed(false);
     setLightboxOpen(false);
+    setResubmissionOpen(false);
+    setActiveIssueId(null);
     setSeverityFilter('All');
     setIsEditingMeta(false);
     setEditProductName(analysis.product_name);
@@ -593,7 +603,19 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(analysis.issues.length > 0 || analysis.latest_resubmission) && (
+                      <button
+                        type="button"
+                        onClick={() => setResubmissionOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#DAE7C7]/20 hover:bg-[#DAE7C7]/30 border border-[#DAE7C7]/55 type-sm font-semibold text-[#F5F8EF] transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DAE7C7]"
+                      >
+                        <FileDiff className="w-4 h-4 text-[#DAE7C7]" />
+                        <span>
+                          {analysis.latest_resubmission ? 'Re-submission diff' : 'Verify re-submission'}
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleCopyDirective}
@@ -684,22 +706,51 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               {visibleIssues.length > 0 ? (
                 <div className="divide-y divide-[var(--border-subtle)]">
                   {visibleIssues.map(({ issue, originalIndex }) => {
+                    const isPinSelected = activeIssueId === issue.id;
                     const isHighlighted =
-                      hoveredIngredient.length > 0 &&
-                      issue.description.toLowerCase().includes(hoveredIngredient);
+                      isPinSelected ||
+                      (hoveredIngredient.length > 0 &&
+                        issue.description.toLowerCase().includes(hoveredIngredient));
                     const isConfirmingDelete = confirmDeleteId === issue.id;
                     const findingNumber = String(originalIndex + 1).padStart(2, '0');
+                    const hasBox = Array.isArray(issue.box_2d) && issue.box_2d.length === 4;
 
                     return (
                       <div
+                        id={`finding-row-${issue.id}`}
                         key={issue.id}
-                        onMouseEnter={() => setHoveredIssueText(issue.description.toLowerCase())}
-                        onMouseLeave={() => setHoveredIssueText('')}
+                        onMouseEnter={() => {
+                          setHoveredIssueText(issue.description.toLowerCase());
+                          if (hasBox) {
+                            setActiveIssueId(issue.id);
+                            if (
+                              typeof issue.panel_index === 'number' &&
+                              issue.panel_index < artworkPanels.length
+                            ) {
+                              setActivePanelIndex(issue.panel_index);
+                            }
+                          }
+                        }}
+                        onMouseLeave={() => {
+                          setHoveredIssueText('');
+                        }}
+                        onClick={() => {
+                          if (hasBox) {
+                            setActiveIssueId((prev) => (prev === issue.id ? null : issue.id));
+                            setShowPins(true);
+                            if (
+                              typeof issue.panel_index === 'number' &&
+                              issue.panel_index < artworkPanels.length
+                            ) {
+                              setActivePanelIndex(issue.panel_index);
+                            }
+                          }
+                        }}
                         className={`py-5 first:pt-0 last:pb-0 transition-colors duration-150 ${
                           isHighlighted
                             ? 'bg-[var(--status-warn-bg)] border-l-2 border-l-[var(--status-warn-ink)] pl-4 pr-4 -mx-4 rounded-r-lg'
                             : ''
-                        }`}
+                        } ${hasBox ? 'cursor-pointer' : ''}`}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                           <div className="flex items-start gap-4 min-w-0 flex-1 max-w-[66ch]">
@@ -716,6 +767,12 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                                 <span className={`font-semibold ${severityColor(issue.severity)}`}>
                                   {issue.severity}
                                 </span>
+                                {hasBox && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#D95D1E]/12 text-[#B84710] dark:text-[#F6A57E] text-[11px] font-semibold">
+                                    <Crosshair className="w-3 h-3" />
+                                    <span>Pinned on label</span>
+                                  </span>
+                                )}
                                 <span aria-hidden="true" className="text-[var(--border-strong)]">
                                   ·
                                 </span>
@@ -939,6 +996,27 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   Submitted artwork
                 </h2>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {indexedIssues.some(
+                    ({ issue }) =>
+                      Array.isArray(issue.box_2d) &&
+                      issue.box_2d.length === 4 &&
+                      (issue.panel_index ?? 0) === activePanelIndex
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPins((v) => !v)}
+                      aria-pressed={showPins}
+                      title={showPins ? 'Hide issue pinpoint highlights' : 'Show issue pinpoint highlights'}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full type-sm font-medium border transition-colors duration-150 cursor-pointer ${
+                        showPins
+                          ? 'bg-[#D95D1E]/12 border-[#D95D1E]/40 text-[#B84710] dark:text-[#F6A57E]'
+                          : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]'
+                      }`}
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      <span>Pins</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setPinArtwork((v) => !v)}
@@ -1002,24 +1080,68 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   </p>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setLightboxOpen(true)}
-                  aria-label="Open full-size zoomable label artwork"
-                  className="group relative block w-full p-5 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 cursor-zoom-in overflow-hidden transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                >
-                  <img
-                    src={resolvedArtworkUrl}
-                    alt={`Uploaded label for ${analysis.product_name}`}
-                    referrerPolicy="no-referrer"
-                    onError={() => setArtworkLoadFailed(true)}
-                    className="w-full max-h-72 object-contain rounded-lg"
-                  />
-                  <span className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#08482D]/92 text-white type-sm font-medium opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150">
+                <div className="group relative w-full p-5 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 overflow-hidden transition-colors duration-150 flex items-center justify-center">
+                  <div className="relative inline-block max-w-full">
+                    <img
+                      src={resolvedArtworkUrl}
+                      alt={`Uploaded label for ${analysis.product_name}`}
+                      referrerPolicy="no-referrer"
+                      onError={() => setArtworkLoadFailed(true)}
+                      onClick={() => setLightboxOpen(true)}
+                      className="block max-w-full max-h-80 object-contain rounded-lg cursor-zoom-in"
+                    />
+                    {/* Interactive Pinpoint Bounding Boxes */}
+                    {showPins &&
+                      indexedIssues
+                        .filter(
+                          ({ issue }) =>
+                            Array.isArray(issue.box_2d) &&
+                            issue.box_2d.length === 4 &&
+                            (issue.panel_index ?? 0) === activePanelIndex
+                        )
+                        .map(({ issue, originalIndex }) => {
+                          const [ymin, xmin, ymax, xmax] = issue.box_2d!;
+                          const isSelected = activeIssueId === issue.id;
+                          const pinNum = String(originalIndex + 1).padStart(2, '0');
+                          return (
+                            <button
+                              key={issue.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveIssueId(issue.id);
+                                const rowEl = document.getElementById(`finding-row-${issue.id}`);
+                                rowEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              }}
+                              title={`Finding ${pinNum} (${issue.regulation_cited}): ${issue.description}`}
+                              style={{
+                                top: `${ymin / 10}%`,
+                                left: `${xmin / 10}%`,
+                                height: `${Math.max(4, (ymax - ymin) / 10)}%`,
+                                width: `${Math.max(4, (xmax - xmin) / 10)}%`,
+                              }}
+                              className={`absolute rounded-md border-2 transition-all duration-150 cursor-pointer ${
+                                isSelected
+                                  ? 'border-[#D95D1E] bg-[#D95D1E]/22 ring-2 ring-[#D95D1E]/60 z-20'
+                                  : 'border-[#D95D1E]/80 bg-[#D95D1E]/10 hover:bg-[#D95D1E]/20 z-10'
+                              }`}
+                            >
+                              <span className="absolute -top-2.5 -left-2.5 px-1.5 py-0.5 rounded-full bg-[#D95D1E] text-white text-[10px] font-bold leading-none shadow-sm">
+                                {pinNum}
+                              </span>
+                            </button>
+                          );
+                        })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(true)}
+                    className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#08482D]/92 text-white type-sm font-medium opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer"
+                  >
                     <ZoomIn className="w-3.5 h-3.5 text-[#DAE7C7]" />
                     <span>Inspect proof</span>
-                  </span>
-                </button>
+                  </button>
+                </div>
               )}
             </section>
           )}
@@ -1178,6 +1300,23 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           panels={artworkPanels}
           initialPanelIndex={activePanelIndex}
           onClose={() => setLightboxOpen(false)}
+        />
+      )}
+
+      {/* Side-by-Side Re-Submission Diff Modal */}
+      {resubmissionOpen && (
+        <ResubmissionDiffModal
+          analysis={analysis}
+          originalArtworkUrl={artworkPanels[0]?.src || null}
+          onUpdatedAnalysis={(updated) => {
+            onAnalysisUpdated(updated);
+            onNotify?.('Re-submission verification complete');
+          }}
+          onSelectRegulation={(sec) => {
+            setResubmissionOpen(false);
+            onSelectRegulation(sec);
+          }}
+          onClose={() => setResubmissionOpen(false)}
         />
       )}
     </div>

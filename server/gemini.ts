@@ -1,5 +1,10 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import type { IssueSeverity, ProductCategory } from '../shared/types.ts';
+import type {
+  ComplianceIssue,
+  IssueSeverity,
+  ProductCategory,
+  ResubmissionCheckResult,
+} from '../shared/types.ts';
 
 const LABEL_AUDIT_MODEL = 'gemini-4-hydrogen';
 const INGREDIENT_MODEL = 'gemini-3.1-flash-lite';
@@ -60,6 +65,8 @@ export interface RawGeminiLabelResult {
     description: string;
     regulation_cited: string;
     severity: IssueSeverity;
+    box_2d?: number[];
+    panel_index?: number;
   }>;
   suggested_corrections: string[];
   ingredients_list: string[];
@@ -99,7 +106,8 @@ STEP-BY-STEP AUDIT PROTOCOL:
 2. Cross-Reference Geographical Origin (CRITICAL): Compare any city, country, or geographical references in the Brand or Product Name (e.g., "London", "Paris", "Swiss", "USA", "Korean") against the actual Manufacturer Address. If they conflict, flag this as a Critical misleading-origin issue under Regulation 3(4) or Regulation 11(1).
 3. Eagle-Eye Quality & Special Product Checks: Flag spelling errors (e.g., "Inflamable" instead of "Flammable"), missing unit/degree symbols (°C), non-metric units, contradictory text, illegible low-contrast text, unsubstantiated claims (Regulation 3(11)), pre-printed batch/date markings (Regulation 9(2)), hypersensitivity allergens (Regulation 5(9)), pharmaceutically active ingredients (Regulation 5(8)), and Second Schedule mandatory warnings for hair dyes (para-phenylenediamines), genital use products, pressurized metal containers/aerosols, or foaming detergent bath products, as well as Regulation 15 rules for soap.
 4. Pre-Registration Artwork Grace Rule: Do NOT flag a missing NAFDAC Reg No, Batch No, or Manufacturing/Expiry Dates IF a clearly designated blank placeholder box or line (e.g., "NAFDAC Reg. No.: ______", "Batch No.:", "EXP:") is visibly reserved on the artwork for new product registration.
-5. Exact Verbatim Citations: For each issue, select the SINGLE most directly applicable section from the allowed enum in regulation_cited. Use Regulation 7(1) for missing or incomplete manufacturer/packer name or location address (including omitted country like Nigeria); use Regulation 7(3) ONLY when a product undergoes further processing in a second country. Keep issue descriptions clean and specific without repeating section numbers inside the description text.${multiPanelNote}
+5. Exact Verbatim Citations: For each issue, select the SINGLE most directly applicable section from the allowed enum in regulation_cited. Use Regulation 7(1) for missing or incomplete manufacturer/packer name or location address (including omitted country like Nigeria); use Regulation 7(3) ONLY when a product undergoes further processing in a second country. Keep issue descriptions clean and specific without repeating section numbers inside the description text.
+6. Visual Pinpoint Bounding Boxes: Whenever an issue relates to a visible element on the label image (such as a misleading brand name, unsubstantiated claim, incomplete address block, ingredient entry, or typo), return its approximate bounding box in box_2d as [ymin, xmin, ymax, xmax] scaled from 0 to 1000, along with panel_index (0 for the first image). Leave box_2d omitted only when an item is completely absent from the label.${multiPanelNote}
 
 OFFICIAL VERBATIM REGULATIONS TEXT:
 ${params.regulationsContext}`;
@@ -168,6 +176,16 @@ ${params.regulationsContext}`;
                     severity: {
                       type: Type.STRING,
                       enum: ['Critical', 'Major', 'Minor'],
+                    },
+                    box_2d: {
+                      type: Type.ARRAY,
+                      items: { type: Type.INTEGER },
+                      description:
+                        'Optional [ymin, xmin, ymax, xmax] bounding box on a 0..1000 scale pinpointing the visible offending text or region on the label.',
+                    },
+                    panel_index: {
+                      type: Type.INTEGER,
+                      description: '0-based index of the submitted image panel where box_2d is located.',
                     },
                   },
                   required: ['description', 'regulation_cited', 'severity'],
@@ -245,6 +263,136 @@ ${params.regulationsContext}`;
   }
 
   return JSON.parse(rawText) as RawGeminiLabelResult;
+}
+
+export async function compareResubmissionArtwork(params: {
+  productName: string;
+  category: ProductCategory;
+  originalIssues: ComplianceIssue[];
+  originalCorrections: string[];
+  originalFiles: Array<{ buffer: Buffer; mimeType: string }>;
+  revisedFiles: Array<{ buffer: Buffer; mimeType: string; fileName: string }>;
+  regulationsContext: string;
+  validSections: string[];
+  onUsage?: (report: GeminiUsageReport) => void;
+}): Promise<Omit<ResubmissionCheckResult, 'checked_at' | 'revised_file_name'>> {
+  const ai = getAiClient();
+
+  const issuesSummary = params.originalIssues
+    .map((iss, idx) => `${idx}: [${iss.severity} · ${iss.regulation_cited}] ${iss.description}`)
+    .join('\n');
+  const correctionsSummary = params.originalCorrections
+    .map((c, idx) => `${idx}: ${c}`)
+    .join('\n');
+
+  const systemInstruction = `You are a senior NAFDAC regulatory officer verifying a company's REVISED cosmetic/household product label artwork against previously issued compliance findings under the Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79 of 2021).
+
+VERIFICATION PROTOCOL:
+1. Check every single original finding (indexed 0..N-1) carefully against the REVISED label artwork.
+2. Mark each original finding strictly as "Resolved", "Partially Resolved", or "Unresolved", citing concise visual evidence read directly from the revised artwork.
+3. Also check if the revised artwork accidentally introduced any NEW regulatory deficiency (e.g., new typo, removed mandatory warning, or new unsubstantiated claim) and list it in new_issues using exact verbatim section numbers from the allowed enum.
+4. Return resolved_correction_indices listing the 0-based indices of original suggested corrections that are now clearly satisfied on the revised artwork.
+5. Set overall_verdict to "Ready for Approval" ONLY if every original finding is Resolved AND there are zero Critical or Major new issues.
+
+OFFICIAL VERBATIM REGULATIONS TEXT:
+${params.regulationsContext}`;
+
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+  if (params.originalFiles.length > 0) {
+    parts.push({ text: 'ORIGINAL SUBMITTED ARTWORK (BEFORE):' });
+    for (const f of params.originalFiles.slice(0, 2)) {
+      parts.push({ inlineData: { mimeType: f.mimeType, data: f.buffer.toString('base64') } });
+    }
+  }
+  parts.push({ text: 'REVISED RE-SUBMISSION ARTWORK (AFTER):' });
+  for (const f of params.revisedFiles.slice(0, 4)) {
+    parts.push({ inlineData: { mimeType: f.mimeType, data: f.buffer.toString('base64') } });
+  }
+  parts.push({
+    text: `Product: ${params.productName}\n\nORIGINAL FINDINGS TO VERIFY:\n${issuesSummary || 'None'}\n\nORIGINAL SUGGESTED CORRECTIONS:\n${correctionsSummary || 'None'}\n\nCompare the revised artwork against every original finding and return your structured verification report.`,
+  });
+
+  const response = await withRetry(async () => {
+    const res = await ai.models.generateContent({
+      model: LABEL_AUDIT_MODEL,
+      contents: { parts },
+      config: {
+        systemInstruction,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            overall_verdict: {
+              type: Type.STRING,
+              enum: ['Ready for Approval', 'Requires Further Revision'],
+            },
+            summary: {
+              type: Type.STRING,
+              description: 'Concise 1-2 sentence officer summary of the re-submission outcome.',
+            },
+            item_verdicts: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  original_index: { type: Type.INTEGER },
+                  original_issue: { type: Type.STRING },
+                  status: {
+                    type: Type.STRING,
+                    enum: ['Resolved', 'Partially Resolved', 'Unresolved'],
+                  },
+                  evidence: {
+                    type: Type.STRING,
+                    description: 'Short factual evidence observed on the revised label.',
+                  },
+                },
+                required: ['original_index', 'original_issue', 'status', 'evidence'],
+              },
+            },
+            new_issues: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  description: { type: Type.STRING },
+                  regulation_cited: { type: Type.STRING, enum: params.validSections },
+                  severity: { type: Type.STRING, enum: ['Critical', 'Major', 'Minor'] },
+                },
+                required: ['description', 'regulation_cited', 'severity'],
+              },
+            },
+            resolved_correction_indices: {
+              type: Type.ARRAY,
+              items: { type: Type.INTEGER },
+            },
+          },
+          required: [
+            'overall_verdict',
+            'summary',
+            'item_verdicts',
+            'new_issues',
+            'resolved_correction_indices',
+          ],
+        },
+      },
+    });
+    const meta = res.usageMetadata;
+    params.onUsage?.({
+      model: LABEL_AUDIT_MODEL,
+      promptTokens: meta?.promptTokenCount ?? 0,
+      outputTokens: meta?.candidatesTokenCount ?? 0,
+      totalTokens: meta?.totalTokenCount ?? 0,
+      status: 'ok',
+    });
+    return res;
+  });
+
+  const rawText = (response.text ?? '').trim();
+  if (!rawText) {
+    throw new Error('The AI model returned an empty re-submission comparison. Please retry.');
+  }
+  return JSON.parse(rawText) as Omit<ResubmissionCheckResult, 'checked_at' | 'revised_file_name'>;
 }
 
 export async function explainIngredient(

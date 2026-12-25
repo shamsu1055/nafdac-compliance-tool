@@ -9,6 +9,7 @@ import type {
   UsageSnapshot,
 } from '../shared/types.ts';
 import { AdvisoryReportView } from './components/AdvisoryReportView.tsx';
+import type { BatchQueueItem } from './components/BatchQueuePanel.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
 import { InspectorView } from './components/InspectorView.tsx';
 import { IngredientModal, IssueEditorModal, RegulationModal } from './components/Modals.tsx';
@@ -69,6 +70,12 @@ export default function App() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const analysisAbortRef = useRef<AbortController | null>(null);
+
+  // Multi-SKU Batch Vetting Queue state (persists while browsing reports)
+  const [batchItems, setBatchItems] = useState<BatchQueueItem[]>([]);
+  const [isBatchRunning, setIsBatchRunning] = useState(false);
+  const [batchPaceNotice, setBatchPaceNotice] = useState<string | null>(null);
+  const batchStopRef = useRef(false);
 
   // Active analysis & persistent SQLite data + local browser mirror
   const [activeAnalysis, setActiveAnalysis] = useState<ComplianceAnalysis | null>(null);
@@ -313,6 +320,110 @@ export default function App() {
     analysisAbortRef.current?.abort();
     analysisAbortRef.current = null;
     setIsAnalyzing(false);
+  };
+
+  const handleAddBatchFiles = (files: File[]) => {
+    setBatchItems((prev) => {
+      const remaining = Math.max(0, 10 - prev.length);
+      const next = files.slice(0, remaining).map((file) => ({
+        id: crypto.randomUUID ? crypto.randomUUID() : `batch-${Date.now()}-${Math.random()}`,
+        file,
+        status: 'queued' as const,
+      }));
+      return [...prev, ...next];
+    });
+  };
+
+  const handleRemoveBatchItem = (id: string) => {
+    setBatchItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleClearFinishedBatch = () => {
+    setBatchItems((prev) => prev.filter((item) => item.status !== 'done'));
+  };
+
+  const handleStopBatch = () => {
+    batchStopRef.current = true;
+    setBatchPaceNotice('Stopping after current SKU...');
+  };
+
+  const handleStartBatch = async () => {
+    const targets = batchItems.filter((i) => i.status === 'queued' || i.status === 'error');
+    if (targets.length === 0 || isBatchRunning) return;
+
+    batchStopRef.current = false;
+    setIsBatchRunning(true);
+    setBatchPaceNotice(null);
+
+    const rpmLimit = Math.max(1, usageSnapshot?.rpm_limit ?? 10);
+    const minIntervalMs = Math.max(1500, Math.ceil(60_000 / rpmLimit));
+
+    for (let i = 0; i < targets.length; i++) {
+      if (batchStopRef.current) break;
+      const item = targets[i];
+      const startedAt = Date.now();
+
+      setBatchItems((prev) =>
+        prev.map((x) => (x.id === item.id ? { ...x, status: 'analyzing', error: undefined } : x))
+      );
+
+      try {
+        const formData = new FormData();
+        formData.append('files', item.file);
+        formData.append('category', 'Cosmetics');
+
+        const res = await fetch('/api/analyze', {
+          method: 'POST',
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Analysis failed.');
+        }
+
+        const saved = data as ComplianceAnalysis;
+        setLocalBackupCount(mirrorAnalysisToLocal(saved).length);
+        setBatchItems((prev) =>
+          prev.map((x) => (x.id === item.id ? { ...x, status: 'done', analysis: saved } : x))
+        );
+        fetchHistory();
+        fetchUsage();
+      } catch (err) {
+        setBatchItems((prev) =>
+          prev.map((x) =>
+            x.id === item.id
+              ? {
+                  ...x,
+                  status: 'error',
+                  error: err instanceof Error ? err.message : 'Unable to vet SKU.',
+                }
+              : x
+          )
+        );
+      }
+
+      // Smart automatic RPM pacing between SKUs
+      if (i < targets.length - 1 && !batchStopRef.current) {
+        const elapsed = Date.now() - startedAt;
+        const waitMs = Math.max(0, minIntervalMs - elapsed);
+        if (waitMs > 400) {
+          setBatchPaceNotice(`Pacing next SKU for ${Math.ceil(waitMs / 1000)}s to stay within RPM limit...`);
+          await new Promise((r) => setTimeout(r, waitMs));
+          setBatchPaceNotice(null);
+        }
+      }
+    }
+
+    setIsBatchRunning(false);
+    setBatchPaceNotice(null);
+    showToast(batchStopRef.current ? 'Batch queue paused' : 'Batch vetting queue complete');
+  };
+
+  const handleOpenBatchReport = (analysis: ComplianceAnalysis) => {
+    setSelectedFiles([]);
+    setActiveAnalysis(analysis);
+    setActiveView('results');
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleOpenSavedAnalysis = async (id: string) => {
@@ -603,6 +714,9 @@ export default function App() {
                   recentAnalyses={historyList}
                   usage={usageSnapshot}
                   usageLoading={usageLoading}
+                  batchItems={batchItems}
+                  isBatchRunning={isBatchRunning}
+                  batchPaceNotice={batchPaceNotice}
                   onSelectFiles={setSelectedFiles}
                   onSubmitAnalysis={handleSubmitAnalysis}
                   onCancelAnalysis={handleCancelAnalysis}
@@ -612,6 +726,12 @@ export default function App() {
                   onClearError={() => setAnalyzeError(null)}
                   onRefreshUsage={fetchUsage}
                   onUpdateUsageLimits={handleUpdateUsageLimits}
+                  onAddBatchFiles={handleAddBatchFiles}
+                  onRemoveBatchItem={handleRemoveBatchItem}
+                  onClearFinishedBatch={handleClearFinishedBatch}
+                  onStartBatch={handleStartBatch}
+                  onStopBatch={handleStopBatch}
+                  onOpenBatchReport={handleOpenBatchReport}
                 />
               )}
 
@@ -629,6 +749,12 @@ export default function App() {
                   onUpdateMetadata={handleUpdateMetadata}
                   onUpdateCheckedCorrections={handleUpdateCheckedCorrections}
                   onUpdateOfficerNotes={handleUpdateOfficerNotes}
+                  onAnalysisUpdated={(updated) => {
+                    setActiveAnalysis(updated);
+                    setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+                    fetchHistory();
+                    fetchUsage();
+                  }}
                   onNotify={showToast}
                 />
               )}

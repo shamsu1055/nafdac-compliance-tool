@@ -8,10 +8,12 @@ import {
   buildComplianceDirective,
   deleteAnalysis,
   findRegulationBySection,
+  getAllAnalysisArtworks,
   getAnalysisArtwork,
   getAnalysisById,
   getCachedIngredient,
   getRelevantRegulationsContext,
+  getResubmissionArtwork,
   getUsageSnapshot,
   getValidRegulationSections,
   listAllFullAnalyses,
@@ -21,12 +23,17 @@ import {
   recordApiUsage,
   saveAnalysis,
   saveAnalysisArtworks,
+  saveResubmissionCheck,
   setCachedIngredient,
   setUsageLimits,
   updateAnalysisRecord,
   type AnalysisPatchPayload,
 } from './server/db.ts';
-import { analyzeProductLabel, explainIngredient } from './server/gemini.ts';
+import {
+  analyzeProductLabel,
+  compareResubmissionArtwork,
+  explainIngredient,
+} from './server/gemini.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -189,11 +196,28 @@ async function startServer() {
           // Normalize any accidental inline regulation number to match our verified citation
           const syncedDesc = cleanDesc.replace(/Regulation\s+\d+(?:\(\w+\))?/gi, cited);
           const severity: IssueSeverity = ALLOWED_SEVERITIES.has(i.severity) ? i.severity : 'Major';
+
+          let box2d: [number, number, number, number] | undefined;
+          if (Array.isArray(i.box_2d) && i.box_2d.length === 4) {
+            const nums = i.box_2d.map((v) => Math.max(0, Math.min(1000, Math.round(Number(v)))));
+            if (nums.every((n) => Number.isFinite(n)) && nums[2] > nums[0] + 4 && nums[3] > nums[1] + 4) {
+              box2d = [nums[0], nums[1], nums[2], nums[3]];
+            }
+          }
+          const panelIndex =
+            typeof i.panel_index === 'number' &&
+            Number.isInteger(i.panel_index) &&
+            i.panel_index >= 0 &&
+            i.panel_index < uploadedFiles.length
+              ? i.panel_index
+              : 0;
+
           return {
             id: crypto.randomUUID(),
             description: syncedDesc,
             regulation_cited: cited,
             severity,
+            ...(box2d ? { box_2d: box2d, panel_index: panelIndex } : {}),
           };
         });
 
@@ -489,6 +513,118 @@ async function startServer() {
     serveArtworkPanel(req, res, idx);
   });
 
+  // 4b. Side-by-Side Re-Submission Artwork Verification
+  app.post('/api/analyses/:id/resubmission', analyzeUpload, async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const existing = getAnalysisById(id);
+      if (!existing) {
+        res.status(404).json({ error: 'Original vetting record not found.' });
+        return;
+      }
+
+      const fileMap = (req.files || {}) as Record<string, Express.Multer.File[]>;
+      const revisedFiles: Express.Multer.File[] = [
+        ...(fileMap.files || []),
+        ...(fileMap.file || []),
+      ].slice(0, 4);
+
+      if (revisedFiles.length === 0) {
+        res.status(400).json({ error: 'Upload at least one revised label artwork file to verify.' });
+        return;
+      }
+
+      for (const f of revisedFiles) {
+        if (!validateMagicBytes(f.buffer, f.mimetype)) {
+          res.status(400).json({
+            error: `File "${path.basename(f.originalname)}" does not match its declared format.`,
+          });
+          return;
+        }
+      }
+
+      const originalFiles = getAllAnalysisArtworks(id).map((a) => ({
+        buffer: a.data,
+        mimeType: a.mimeType,
+      }));
+      const validSections = getValidRegulationSections();
+      const validSectionSet = new Set(validSections);
+      const regulationsContext = getRelevantRegulationsContext(existing.product_category);
+
+      const diff = await compareResubmissionArtwork({
+        productName: existing.product_name,
+        category: existing.product_category,
+        originalIssues: existing.issues,
+        originalCorrections: existing.suggested_corrections,
+        originalFiles,
+        revisedFiles: revisedFiles.map((f) => ({
+          buffer: f.buffer,
+          mimeType: f.mimetype,
+          fileName: path.basename(f.originalname).slice(0, 140),
+        })),
+        regulationsContext,
+        validSections,
+        onUsage: (report) => {
+          recordApiUsage({
+            model: report.model,
+            endpoint: 'label_audit',
+            promptTokens: report.promptTokens,
+            outputTokens: report.outputTokens,
+            totalTokens: report.totalTokens,
+            status: report.status,
+          });
+        },
+      });
+
+      const primaryRevised = revisedFiles[0];
+      const sanitizedResult = {
+        checked_at: new Date().toISOString(),
+        revised_file_name: path.basename(primaryRevised.originalname).slice(0, 140),
+        overall_verdict: diff.overall_verdict,
+        summary: diff.summary?.trim() || '',
+        item_verdicts: Array.isArray(diff.item_verdicts) ? diff.item_verdicts : [],
+        new_issues: (diff.new_issues || [])
+          .filter((ni) => ni && typeof ni.description === 'string' && ni.description.trim())
+          .map((ni) => ({
+            description: ni.description.trim(),
+            regulation_cited: validSectionSet.has(ni.regulation_cited)
+              ? ni.regulation_cited
+              : matchRegulationForIssue(ni.description, existing.product_category),
+            severity: ALLOWED_SEVERITIES.has(ni.severity) ? ni.severity : 'Major',
+          })),
+        resolved_correction_indices: (diff.resolved_correction_indices || []).filter(
+          (n) => Number.isInteger(n) && n >= 0 && n < existing.suggested_corrections.length
+        ),
+        has_revised_artwork: true,
+      };
+
+      const updated = saveResubmissionCheck(id, sanitizedResult, {
+        fileName: path.basename(primaryRevised.originalname).slice(0, 140),
+        mimeType: primaryRevised.mimetype,
+        data: primaryRevised.buffer,
+      });
+
+      res.status(200).json(updated);
+    } catch (err) {
+      const { status, message } = formatGeminiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.get('/api/analyses/:id/resubmission-artwork', (req: Request, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const artwork = getResubmissionArtwork(id);
+    if (!artwork || !ALLOWED_MIME_TYPES.has(artwork.mime_type)) {
+      res.status(404).json({ error: 'Stored revised artwork not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', artwork.mime_type);
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(artwork.data);
+  });
+
   app.patch('/api/analyses/:id', (req: Request, res: Response) => {
     const id = String(req.params.id || '').trim();
     const patch: AnalysisPatchPayload = {};
@@ -516,6 +652,10 @@ async function startServer() {
               ? item.regulation_cited.trim().slice(0, 80)
               : 'Regulation 3(6)',
           severity,
+          ...(Array.isArray(item.box_2d) && item.box_2d.length === 4
+            ? { box_2d: item.box_2d as [number, number, number, number] }
+            : {}),
+          ...(typeof item.panel_index === 'number' ? { panel_index: item.panel_index } : {}),
         });
       }
       patch.issues = sanitizedIssues;

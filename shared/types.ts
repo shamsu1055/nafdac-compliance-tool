@@ -9,6 +9,32 @@ export interface ComplianceIssue {
   description: string;
   regulation_cited: string;
   severity: IssueSeverity;
+  /** Optional normalized [ymin, xmin, ymax, xmax] bounding box on a 0..1000 scale */
+  box_2d?: [number, number, number, number];
+  /** Panel index (0-based) for multi-panel uploads */
+  panel_index?: number;
+}
+
+export interface ResubmissionItemVerdict {
+  original_index: number;
+  original_issue: string;
+  status: 'Resolved' | 'Partially Resolved' | 'Unresolved';
+  evidence: string;
+}
+
+export interface ResubmissionCheckResult {
+  checked_at: string;
+  revised_file_name: string;
+  overall_verdict: 'Ready for Approval' | 'Requires Further Revision';
+  summary: string;
+  item_verdicts: ResubmissionItemVerdict[];
+  new_issues: Array<{
+    description: string;
+    regulation_cited: string;
+    severity: IssueSeverity;
+  }>;
+  resolved_correction_indices: number[];
+  has_revised_artwork?: boolean;
 }
 
 export interface IngredientUse {
@@ -36,6 +62,7 @@ export interface ComplianceAnalysis {
   artwork_mimes?: string[];
   checked_corrections?: number[];
   officer_notes?: string;
+  latest_resubmission?: ResubmissionCheckResult | null;
   created_at: string;
   updated_at: string;
 }

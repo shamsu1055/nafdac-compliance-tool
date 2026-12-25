@@ -9,6 +9,7 @@ import type {
   IngredientUse,
   ProductCategory,
   RegulationRecord,
+  ResubmissionCheckResult,
   UsageSnapshot,
 } from '../shared/types.ts';
 import { loadVerbatimCosmeticsRegulations } from './regulationsParser.ts';
@@ -83,6 +84,14 @@ db.exec(`
     PRIMARY KEY (analysis_id, panel_index)
   );
 
+  CREATE TABLE IF NOT EXISTS analysis_resubmission_artworks (
+    analysis_id TEXT PRIMARY KEY REFERENCES analyses(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS api_usage_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     model TEXT NOT NULL,
@@ -111,6 +120,9 @@ if (!analysesColumns.has('checked_corrections_json')) {
 }
 if (!analysesColumns.has('officer_notes')) {
   db.exec("ALTER TABLE analyses ADD COLUMN officer_notes TEXT NOT NULL DEFAULT ''");
+}
+if (!analysesColumns.has('resubmission_json')) {
+  db.exec("ALTER TABLE analyses ADD COLUMN resubmission_json TEXT NOT NULL DEFAULT ''");
 }
 
 // Synchronize regulations table strictly verbatim from the official Gazette text file
@@ -454,7 +466,9 @@ interface AnalysisRow {
   file_mime: string;
   checked_corrections_json?: string;
   officer_notes?: string;
+  resubmission_json?: string;
   has_artwork?: number;
+  has_revised_artwork?: number;
   created_at: string;
   updated_at: string;
 }
@@ -468,6 +482,21 @@ function hydrateAnalysis(row: AnalysisRow, artworkMimes: string[] = []): Complia
     }
   } catch {
     checkedCorrections = [];
+  }
+
+  let latestResubmission: ResubmissionCheckResult | null = null;
+  if (row.resubmission_json) {
+    try {
+      const parsed = JSON.parse(row.resubmission_json) as ResubmissionCheckResult;
+      if (parsed && typeof parsed === 'object') {
+        latestResubmission = {
+          ...parsed,
+          has_revised_artwork: Boolean(row.has_revised_artwork),
+        };
+      }
+    } catch {
+      latestResubmission = null;
+    }
   }
 
   const count = artworkMimes.length > 0 ? artworkMimes.length : row.has_artwork ? 1 : 0;
@@ -491,6 +520,7 @@ function hydrateAnalysis(row: AnalysisRow, artworkMimes: string[] = []): Complia
     artwork_mimes: artworkMimes.length > 0 ? artworkMimes : count > 0 ? [row.file_mime || 'image/png'] : [],
     checked_corrections: checkedCorrections,
     officer_notes: row.officer_notes || '',
+    latest_resubmission: latestResubmission,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -629,12 +659,81 @@ export function getAnalysisArtwork(
   return undefined;
 }
 
+export function getAllAnalysisArtworks(
+  analysisId: string
+): Array<{ fileName: string; mimeType: string; data: Buffer }> {
+  const items = db
+    .prepare(
+      'SELECT file_name, mime_type, data FROM analysis_artwork_items WHERE analysis_id = ? ORDER BY panel_index ASC'
+    )
+    .all<{ file_name: string; mime_type: string; data: Buffer }>(analysisId);
+  if (items.length > 0) {
+    return items.map((r) => ({ fileName: r.file_name, mimeType: r.mime_type, data: r.data }));
+  }
+  const legacy = db
+    .prepare('SELECT mime_type, data FROM analysis_artworks WHERE analysis_id = ?')
+    .get<{ mime_type: string; data: Buffer }>(analysisId);
+  if (legacy) {
+    return [{ fileName: 'original-label', mimeType: legacy.mime_type, data: legacy.data }];
+  }
+  return [];
+}
+
+export function saveResubmissionCheck(
+  analysisId: string,
+  result: ResubmissionCheckResult,
+  revisedFile: { fileName: string; mimeType: string; data: Buffer }
+): ComplianceAnalysis | undefined {
+  const existing = getAnalysisById(analysisId);
+  if (!existing) return undefined;
+
+  const now = new Date().toISOString();
+  const mergedChecked = Array.from(
+    new Set<number>([
+      ...(existing.checked_corrections || []),
+      ...(result.resolved_correction_indices || []),
+    ])
+  ).sort((a, b) => a - b);
+
+  const tx = db.transaction(() => {
+    db.prepare(`
+      INSERT INTO analysis_resubmission_artworks (analysis_id, file_name, mime_type, data, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(analysis_id) DO UPDATE SET
+        file_name = excluded.file_name,
+        mime_type = excluded.mime_type,
+        data = excluded.data,
+        created_at = excluded.created_at
+    `).run(analysisId, revisedFile.fileName, revisedFile.mimeType, revisedFile.data, now);
+
+    db.prepare(`
+      UPDATE analyses
+      SET resubmission_json = ?,
+          checked_corrections_json = ?,
+          updated_at = ?
+      WHERE id = ?
+    `).run(JSON.stringify(result), JSON.stringify(mergedChecked), now, analysisId);
+  });
+  tx();
+
+  return getAnalysisById(analysisId);
+}
+
+export function getResubmissionArtwork(
+  analysisId: string
+): { mime_type: string; data: Buffer } | undefined {
+  return db
+    .prepare('SELECT mime_type, data FROM analysis_resubmission_artworks WHERE analysis_id = ?')
+    .get<{ mime_type: string; data: Buffer }>(analysisId);
+}
+
 export function getAnalysisById(id: string): ComplianceAnalysis | undefined {
   const row = db
     .prepare(`
       SELECT a.*,
         (EXISTS(SELECT 1 FROM analysis_artwork_items ai WHERE ai.analysis_id = a.id)
-          OR EXISTS(SELECT 1 FROM analysis_artworks aw WHERE aw.analysis_id = a.id)) AS has_artwork
+          OR EXISTS(SELECT 1 FROM analysis_artworks aw WHERE aw.analysis_id = a.id)) AS has_artwork,
+        EXISTS(SELECT 1 FROM analysis_resubmission_artworks ra WHERE ra.analysis_id = a.id) AS has_revised_artwork
       FROM analyses a
       WHERE a.id = ?
     `)

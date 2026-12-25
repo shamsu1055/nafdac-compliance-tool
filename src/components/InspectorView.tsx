@@ -10,8 +10,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { AnalysisSummary, UsageSnapshot } from '../../shared/types.ts';
+import type { AnalysisSummary, ComplianceAnalysis, UsageSnapshot } from '../../shared/types.ts';
 import { optimizeLabelFile } from '../utils/imageCompress.ts';
+import { BatchQueuePanel, type BatchQueueItem } from './BatchQueuePanel.tsx';
 import { RegulationLinkedText } from './RegulationLinkedText.tsx';
 import { UsageRateCard } from './UsageRateCard.tsx';
 
@@ -23,6 +24,9 @@ interface InspectorViewProps {
   recentAnalyses: AnalysisSummary[];
   usage: UsageSnapshot | null;
   usageLoading: boolean;
+  batchItems: BatchQueueItem[];
+  isBatchRunning: boolean;
+  batchPaceNotice: string | null;
   onSelectFiles: (files: File[]) => void;
   onSubmitAnalysis: () => void;
   onCancelAnalysis: () => void;
@@ -32,6 +36,12 @@ interface InspectorViewProps {
   onClearError: () => void;
   onRefreshUsage: () => void;
   onUpdateUsageLimits: (payload: { daily_limit: number; rpm_limit: number }) => Promise<boolean>;
+  onAddBatchFiles: (files: File[]) => void;
+  onRemoveBatchItem: (id: string) => void;
+  onClearFinishedBatch: () => void;
+  onStartBatch: () => void;
+  onStopBatch: () => void;
+  onOpenBatchReport: (analysis: ComplianceAnalysis) => void;
 }
 
 const MAX_FILES = 4;
@@ -66,6 +76,9 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   recentAnalyses,
   usage,
   usageLoading,
+  batchItems,
+  isBatchRunning,
+  batchPaceNotice,
   onSelectFiles,
   onSubmitAnalysis,
   onCancelAnalysis,
@@ -75,8 +88,17 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   onClearError,
   onRefreshUsage,
   onUpdateUsageLimits,
+  onAddBatchFiles,
+  onRemoveBatchItem,
+  onClearFinishedBatch,
+  onStartBatch,
+  onStopBatch,
+  onOpenBatchReport,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadMode, setUploadMode] = useState<'single' | 'batch'>(() =>
+    batchItems.length > 0 || isBatchRunning ? 'batch' : 'single'
+  );
   const [isDragging, setIsDragging] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -185,17 +207,70 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
         {/* Left 7 Columns: Soft Mint Studio Dropzone + Quota Ledger */}
         <div className="lg:col-span-7 space-y-7">
           <section aria-labelledby="upload-stage-heading" className="space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4">
-              <h2
-                id="upload-stage-heading"
-                className="font-display-tight type-heading font-bold tracking-[-0.02em] text-[var(--ink-primary)]"
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2
+                  id="upload-stage-heading"
+                  className="font-display-tight type-heading font-bold tracking-[-0.02em] text-[var(--ink-primary)]"
+                >
+                  Submit packaging artwork
+                </h2>
+                <span className="type-sm text-[var(--ink-muted)] tabular-nums">
+                  {uploadMode === 'single'
+                    ? 'Up to 4 panels per product · Max 10 MB each'
+                    : 'Multi-SKU queue · Up to 10 products'}
+                </span>
+              </div>
+
+              <div
+                className="inline-flex p-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
+                role="tablist"
+                aria-label="Upload mode"
               >
-                Submit packaging artwork
-              </h2>
-              <span className="type-sm text-[var(--ink-muted)] tabular-nums">
-                Up to 4 panels · Max 10 MB each
-              </span>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={uploadMode === 'single'}
+                  onClick={() => setUploadMode('single')}
+                  className={`px-3.5 py-1.5 rounded-full type-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    uploadMode === 'single'
+                      ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  Single product
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={uploadMode === 'batch'}
+                  onClick={() => setUploadMode('batch')}
+                  className={`px-3.5 py-1.5 rounded-full type-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    uploadMode === 'batch'
+                      ? 'bg-[var(--surface-sheet)] text-[var(--ink-primary)] font-semibold shadow-2xs'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  Batch queue{batchItems.length > 0 ? ` (${batchItems.length})` : ''}
+                </button>
+              </div>
             </div>
+
+            {uploadMode === 'batch' ? (
+              <BatchQueuePanel
+                items={batchItems}
+                isRunning={isBatchRunning}
+                paceNotice={batchPaceNotice}
+                usage={usage}
+                onAddFiles={onAddBatchFiles}
+                onRemoveItem={onRemoveBatchItem}
+                onClearFinished={onClearFinishedBatch}
+                onStartBatch={onStartBatch}
+                onStopBatch={onStopBatch}
+                onOpenReport={onOpenBatchReport}
+              />
+            ) : (
+            <>
 
             {displayError && (
               <div
@@ -494,6 +569,8 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                   </div>
                 </div>
               </div>
+            )}
+            </>
             )}
           </section>
 
