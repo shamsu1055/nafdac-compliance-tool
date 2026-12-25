@@ -58,6 +58,7 @@ export interface RawGeminiLabelResult {
   compliance_status: 'Compliant' | 'Non-Compliant';
   issues: Array<{
     description: string;
+    regulation_cited: string;
     severity: IssueSeverity;
   }>;
   suggested_corrections: string[];
@@ -77,43 +78,51 @@ export interface GeminiUsageReport {
 }
 
 export async function analyzeProductLabel(params: {
-  buffer: Buffer;
-  mimeType: string;
+  files: Array<{ buffer: Buffer; mimeType: string; fileName?: string }>;
   category: ProductCategory;
   regulationsContext: string;
+  validSections: string[];
   onUsage?: (report: GeminiUsageReport) => void;
 }): Promise<RawGeminiLabelResult> {
   const ai = getAiClient();
 
+  const multiPanelNote =
+    params.files.length > 1
+      ? `\n6. Multi-Panel Cross-Check: ${params.files.length} packaging panels (e.g., front, back, side, or outer carton) were submitted together. Read across ALL panels as one unified product label, and verify consistency between inner and outer container declarations where visible (Regulation 2(2) and Regulation 7(1)).`
+      : '';
+
   const systemInstruction = `You are a senior NAFDAC (National Agency for Food and Drug Administration and Control, Nigeria) regulatory compliance officer.
-Your task is to carefully audit an uploaded ${params.category} product label (image or PDF artwork) strictly against the verbatim Cosmetics Products Labelling Regulations, 2021 provided below.
+Your task is to carefully audit an uploaded ${params.category} product label (one or more packaging artwork images or PDFs) strictly against the verbatim Cosmetics Products Labelling Regulations, 2021 provided below.
 
 STEP-BY-STEP AUDIT PROTOCOL:
 1. Extract Core Data: Identify the Brand Name, Product Name / statement of identity, complete Manufacturer Name & Full Location Address (including house/plot number, street, town/city, state, country per Regulation 21), Net Content (metric), Batch/Lot Number, Manufacturing & Expiry Dates, NAFDAC Registration Number (or blank placeholder), Storage Conditions, Directions for Use, Warnings/Cautions, Claims, and full Ingredients List.
-2. Cross-Reference Geographical Origin (CRITICAL): Compare any city, country, or geographical references in the Brand or Product Name (e.g., "London", "Paris", "Swiss", "USA") against the actual Manufacturer Address. If they conflict, flag this as a Critical misleading-origin issue (Regulation 3(4) / 11(1)).
-3. Eagle-Eye Quality & Special Product Checks: Flag spelling errors (e.g., "Inflamable" instead of "Flammable"), missing unit/degree symbols (°C), non-metric units, contradictory text, illegible low-contrast text, unsubstantiated claims, pre-printed batch/date markings (Regulation 9(2)), hypersensitivity allergens (Regulation 5(9)), pharmaceutically active ingredients (Regulation 5(8)), and Second Schedule mandatory warnings for hair dyes (para-phenylenediamines), genital use products, pressurized metal containers/aerosols, or foaming detergent bath products, as well as Regulation 15 rules for soap.
+2. Cross-Reference Geographical Origin (CRITICAL): Compare any city, country, or geographical references in the Brand or Product Name (e.g., "London", "Paris", "Swiss", "USA", "Korean") against the actual Manufacturer Address. If they conflict, flag this as a Critical misleading-origin issue under Regulation 3(4) or Regulation 11(1).
+3. Eagle-Eye Quality & Special Product Checks: Flag spelling errors (e.g., "Inflamable" instead of "Flammable"), missing unit/degree symbols (°C), non-metric units, contradictory text, illegible low-contrast text, unsubstantiated claims (Regulation 3(11)), pre-printed batch/date markings (Regulation 9(2)), hypersensitivity allergens (Regulation 5(9)), pharmaceutically active ingredients (Regulation 5(8)), and Second Schedule mandatory warnings for hair dyes (para-phenylenediamines), genital use products, pressurized metal containers/aerosols, or foaming detergent bath products, as well as Regulation 15 rules for soap.
 4. Pre-Registration Artwork Grace Rule: Do NOT flag a missing NAFDAC Reg No, Batch No, or Manufacturing/Expiry Dates IF a clearly designated blank placeholder box or line (e.g., "NAFDAC Reg. No.: ______", "Batch No.:", "EXP:") is visibly reserved on the artwork for new product registration.
-5. Citations: Do NOT write specific regulation numbers inside the issue descriptions; the compliance engine automatically attaches verified citations from the official NAFDAC database.
+5. Exact Verbatim Citations: For each issue, select the SINGLE most directly applicable section from the allowed enum in regulation_cited. Use Regulation 7(1) for missing or incomplete manufacturer/packer name or location address (including omitted country like Nigeria); use Regulation 7(3) ONLY when a product undergoes further processing in a second country. Keep issue descriptions clean and specific without repeating section numbers inside the description text.${multiPanelNote}
 
 OFFICIAL VERBATIM REGULATIONS TEXT:
 ${params.regulationsContext}`;
 
-  const filePart = {
+  const fileParts = params.files.map((f) => ({
     inlineData: {
-      mimeType: params.mimeType,
-      data: params.buffer.toString('base64'),
+      mimeType: f.mimeType,
+      data: f.buffer.toString('base64'),
     },
-  };
+  }));
 
   const promptPart = {
-    text: `Inspect this ${params.category} product label thoroughly and return your structured NAFDAC compliance assessment.`,
+    text:
+      params.files.length > 1
+        ? `Inspect all ${params.files.length} submitted panels of this ${params.category} product label together and return your structured NAFDAC compliance assessment.`
+        : `Inspect this ${params.category} product label thoroughly and return your structured NAFDAC compliance assessment.`,
   };
 
   const response = await withRetry(async () => {
     try {
       const res = await ai.models.generateContent({
         model: LABEL_AUDIT_MODEL,
-        contents: { parts: [filePart, promptPart] },
+        contents: { parts: [...fileParts, promptPart] },
         config: {
           systemInstruction,
           thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
@@ -149,14 +158,19 @@ ${params.regulationsContext}`;
                   properties: {
                     description: {
                       type: Type.STRING,
-                      description: 'Clear, specific description of the regulatory deficiency without citing section numbers.',
+                      description: 'Clear, specific description of the regulatory deficiency without repeating section numbers.',
+                    },
+                    regulation_cited: {
+                      type: Type.STRING,
+                      enum: params.validSections,
+                      description: 'Exact verbatim Gazette section number from the 2021 Regulations.',
                     },
                     severity: {
                       type: Type.STRING,
                       enum: ['Critical', 'Major', 'Minor'],
                     },
                   },
-                  required: ['description', 'severity'],
+                  required: ['description', 'regulation_cited', 'severity'],
                 },
               },
               suggested_corrections: {

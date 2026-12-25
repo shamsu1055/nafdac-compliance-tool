@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowRight, Loader2, X } from 'lucide-react';
 import type { ComplianceIssue, IssueSeverity, RegulationRecord } from '../../shared/types.ts';
 
@@ -27,9 +28,9 @@ const ModalShell: React.FC<ModalShellProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 no-print"
       role="dialog"
       aria-modal="true"
     >
@@ -73,6 +74,8 @@ const ModalShell: React.FC<ModalShellProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };
 
 /* --- 1. Regulation Reference Modal --- */

@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Download,
   FileSearch,
+  RotateCcw,
   Search,
   Trash2,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import type { AnalysisSummary } from '../../shared/types.ts';
@@ -12,9 +15,13 @@ import type { AnalysisSummary } from '../../shared/types.ts';
 interface HistoryViewProps {
   analyses: AnalysisSummary[];
   loading: boolean;
+  localBackupCount: number;
   onOpenAnalysis: (id: string) => void;
   onDeleteAnalysis: (id: string) => void;
   onNewInspection: () => void;
+  onExportBackup: () => void;
+  onImportBackupFile: (file: File) => void;
+  onRestoreLocalBackup: () => void;
 }
 
 type StatusFilter = 'All' | 'Non-Compliant' | 'Compliant';
@@ -22,13 +29,18 @@ type StatusFilter = 'All' | 'Non-Compliant' | 'Compliant';
 export const HistoryView: React.FC<HistoryViewProps> = ({
   analyses,
   loading,
+  localBackupCount,
   onOpenAnalysis,
   onDeleteAnalysis,
   onNewInspection,
+  onExportBackup,
+  onImportBackupFile,
+  onRestoreLocalBackup,
 }) => {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -98,9 +110,65 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 </button>
               ))}
             </div>
+
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onImportBackupFile(file);
+                if (importInputRef.current) importInputRef.current.value = '';
+              }}
+              className="hidden"
+            />
+
+            <div className="inline-flex items-center gap-2">
+              {analyses.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onExportBackup}
+                  title="Download a JSON backup of all saved vetting records"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export backup</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                title="Restore vetting records from a JSON backup file"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-page)] hover:bg-[var(--surface-subtle)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
+
+      {!loading && analyses.length === 0 && localBackupCount > 0 && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-[var(--accent-tint)]/65 border border-[var(--accent-primary)]/30 flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="type-body font-semibold text-[var(--ink-primary)]">
+              {localBackupCount} saved {localBackupCount === 1 ? 'dossier' : 'dossiers'} available in this browser
+            </p>
+            <p className="type-sm text-[var(--ink-secondary)] mt-0.5">
+              The cloud server restarted while idle. Restore your browser backup back to the archive in one click.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRestoreLocalBackup}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white type-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Restore {localBackupCount} {localBackupCount === 1 ? 'dossier' : 'dossiers'}</span>
+          </button>
+        </div>
+      )}
 
       <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)]">
         {loading ? (

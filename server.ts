@@ -13,12 +13,14 @@ import {
   getCachedIngredient,
   getRelevantRegulationsContext,
   getUsageSnapshot,
+  getValidRegulationSections,
+  listAllFullAnalyses,
   listAnalyses,
   listRegulations,
   matchRegulationForIssue,
   recordApiUsage,
   saveAnalysis,
-  saveAnalysisArtwork,
+  saveAnalysisArtworks,
   setCachedIngredient,
   setUsageLimits,
   updateAnalysisRecord,
@@ -97,17 +99,22 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10 MB strict limit
-    files: 1,
+    fileSize: 10 * 1024 * 1024, // 10 MB strict limit per file
+    files: 4, // Up to 4 packaging panels (front, back, side, outer carton)
   },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_MIME_TYPES.has(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Unsupported file type. Upload a PNG, JPG, WEBP image, or PDF document.'));
+      cb(new Error('Unsupported file type. Upload PNG, JPG, WEBP images, or a PDF document.'));
     }
   },
 });
+
+const analyzeUpload = upload.fields([
+  { name: 'files', maxCount: 4 },
+  { name: 'file', maxCount: 1 },
+]);
 
 async function startServer() {
   const app = express();
@@ -118,20 +125,27 @@ async function startServer() {
 
   // --- API ROUTES ---
 
-  // 1. Analyze uploaded product label
-  app.post('/api/analyze', upload.single('file'), async (req: Request, res: Response) => {
+  // 1. Analyze uploaded product label (supports 1 to 4 packaging panels)
+  app.post('/api/analyze', analyzeUpload, async (req: Request, res: Response) => {
     try {
-      const file = req.file;
-      if (!file) {
-        res.status(400).json({ error: 'Please select a label image or PDF file to analyze.' });
+      const fileMap = (req.files || {}) as Record<string, Express.Multer.File[]>;
+      const uploadedFiles: Express.Multer.File[] = [
+        ...(fileMap.files || []),
+        ...(fileMap.file || []),
+      ].slice(0, 4);
+
+      if (uploadedFiles.length === 0) {
+        res.status(400).json({ error: 'Please select at least one label image or PDF file to analyze.' });
         return;
       }
 
-      if (!validateMagicBytes(file.buffer, file.mimetype)) {
-        res.status(400).json({
-          error: 'The uploaded file content does not match its declared file format. Please upload a valid PNG, JPG, WEBP, or PDF.',
-        });
-        return;
+      for (const f of uploadedFiles) {
+        if (!validateMagicBytes(f.buffer, f.mimetype)) {
+          res.status(400).json({
+            error: `The uploaded file "${path.basename(f.originalname)}" does not match its declared format. Please upload valid PNG, JPG, WEBP, or PDF files.`,
+          });
+          return;
+        }
       }
 
       const requestedCategory = String(req.body?.category || 'Cosmetics') as ProductCategory;
@@ -140,11 +154,18 @@ async function startServer() {
         : 'Cosmetics';
 
       const regulationsContext = getRelevantRegulationsContext(category);
+      const validSections = getValidRegulationSections();
+      const validSectionSet = new Set(validSections);
+
       const aiResult = await analyzeProductLabel({
-        buffer: file.buffer,
-        mimeType: file.mimetype,
+        files: uploadedFiles.map((f) => ({
+          buffer: f.buffer,
+          mimeType: f.mimetype,
+          fileName: path.basename(f.originalname).slice(0, 140),
+        })),
         category,
         regulationsContext,
+        validSections,
         onUsage: (report) => {
           recordApiUsage({
             model: report.model,
@@ -161,8 +182,11 @@ async function startServer() {
         .filter((i) => i && typeof i.description === 'string' && i.description.trim().length > 0)
         .map((i) => {
           const cleanDesc = i.description.trim();
-          const cited = matchRegulationForIssue(cleanDesc, category);
-          // Normalize any accidental inline regulation number to match our verified DB citation
+          const aiCited = typeof i.regulation_cited === 'string' ? i.regulation_cited.trim() : '';
+          const cited = validSectionSet.has(aiCited)
+            ? aiCited
+            : matchRegulationForIssue(cleanDesc, category);
+          // Normalize any accidental inline regulation number to match our verified citation
           const syncedDesc = cleanDesc.replace(/Regulation\s+\d+(?:\(\w+\))?/gi, cited);
           const severity: IssueSeverity = ALLOWED_SEVERITIES.has(i.severity) ? i.severity : 'Major';
           return {
@@ -177,6 +201,11 @@ async function startServer() {
       const productName = aiResult.product_name?.trim() || 'Unidentified Product';
       const directive = buildComplianceDirective(productName, category, issues);
       const now = new Date().toISOString();
+      const primaryFile = uploadedFiles[0];
+      const displayFileName =
+        uploadedFiles.length === 1
+          ? path.basename(primaryFile.originalname).slice(0, 140)
+          : `${path.basename(primaryFile.originalname).slice(0, 96)} (+${uploadedFiles.length - 1} more)`;
 
       const analysis: ComplianceAnalysis = {
         id: crypto.randomUUID(),
@@ -200,15 +229,26 @@ async function startServer() {
             uses: String(item.uses).trim(),
           })),
         compliance_directive: directive,
-        file_name: path.basename(file.originalname).slice(0, 140),
-        file_mime: file.mimetype,
+        file_name: displayFileName,
+        file_mime: primaryFile.mimetype,
         has_artwork: true,
+        artwork_count: uploadedFiles.length,
+        artwork_mimes: uploadedFiles.map((f) => f.mimetype),
+        checked_corrections: [],
+        officer_notes: '',
         created_at: now,
         updated_at: now,
       };
 
       saveAnalysis(analysis);
-      saveAnalysisArtwork(analysis.id, file.mimetype, file.buffer);
+      saveAnalysisArtworks(
+        analysis.id,
+        uploadedFiles.map((f) => ({
+          fileName: path.basename(f.originalname).slice(0, 140),
+          mimeType: f.mimetype,
+          data: f.buffer,
+        }))
+      );
       res.status(200).json(analysis);
     } catch (err) {
       const { status, message } = formatGeminiError(err);
@@ -309,9 +349,99 @@ async function startServer() {
     res.json(getUsageSnapshot());
   });
 
-  // 4. Persistent Analysis History CRUD
+  // 4. Persistent Analysis History CRUD + Backup Export/Import
   app.get('/api/analyses', (_req: Request, res: Response) => {
     res.json({ analyses: listAnalyses() });
+  });
+
+  app.get('/api/analyses/export', (_req: Request, res: Response) => {
+    const records = listAllFullAnalyses();
+    res.json({
+      exported_at: new Date().toISOString(),
+      version: 1,
+      analyses: records,
+    });
+  });
+
+  app.post('/api/analyses/import', (req: Request, res: Response) => {
+    const rawList = Array.isArray(req.body?.analyses)
+      ? req.body.analyses
+      : Array.isArray(req.body)
+      ? req.body
+      : null;
+    if (!rawList || rawList.length === 0) {
+      res.status(400).json({ error: 'Provide a non-empty analyses array to import.' });
+      return;
+    }
+
+    let importedCount = 0;
+    for (const item of rawList.slice(0, 100)) {
+      if (!item || typeof item.product_name !== 'string' || !item.product_name.trim()) continue;
+      const id =
+        typeof item.id === 'string' && item.id.trim().length >= 8
+          ? item.id.trim().slice(0, 80)
+          : crypto.randomUUID();
+      const category: ProductCategory = ALLOWED_CATEGORIES.has(item.product_category)
+        ? item.product_category
+        : 'Cosmetics';
+      const issues: ComplianceIssue[] = Array.isArray(item.issues)
+        ? item.issues
+            .filter((x: unknown): x is ComplianceIssue => Boolean(x && typeof (x as ComplianceIssue).description === 'string'))
+            .map((x: ComplianceIssue) => ({
+              id: typeof x.id === 'string' && x.id.trim() ? x.id.trim() : crypto.randomUUID(),
+              description: x.description.trim().slice(0, 1000),
+              regulation_cited:
+                typeof x.regulation_cited === 'string' && x.regulation_cited.trim()
+                  ? x.regulation_cited.trim().slice(0, 80)
+                  : 'Regulation 3(6)',
+              severity: ALLOWED_SEVERITIES.has(x.severity) ? x.severity : 'Major',
+            }))
+        : [];
+      const productName = item.product_name.trim().slice(0, 200);
+      const now = new Date().toISOString();
+      const record: ComplianceAnalysis = {
+        id,
+        product_name: productName,
+        brand_name: typeof item.brand_name === 'string' ? item.brand_name.trim().slice(0, 160) : '',
+        product_category: category,
+        manufacturer_address_detected:
+          typeof item.manufacturer_address_detected === 'string'
+            ? item.manufacturer_address_detected.trim().slice(0, 400)
+            : 'Not stated',
+        compliance_status: issues.length === 0 ? 'Compliant' : 'Non-Compliant',
+        analysis_reasoning:
+          typeof item.analysis_reasoning === 'string' ? item.analysis_reasoning.trim().slice(0, 4000) : '',
+        issues,
+        suggested_corrections: Array.isArray(item.suggested_corrections)
+          ? item.suggested_corrections.filter((c: unknown): c is string => typeof c === 'string').map((c: string) => c.trim().slice(0, 500))
+          : [],
+        ingredients_list: Array.isArray(item.ingredients_list)
+          ? item.ingredients_list.filter((c: unknown): c is string => typeof c === 'string').map((c: string) => c.trim().slice(0, 120))
+          : [],
+        key_ingredient_uses: Array.isArray(item.key_ingredient_uses)
+          ? item.key_ingredient_uses
+              .filter((k: unknown): k is { ingredient: string; uses: string } => Boolean(k && typeof (k as { ingredient?: unknown }).ingredient === 'string' && typeof (k as { uses?: unknown }).uses === 'string'))
+              .map((k: { ingredient: string; uses: string }) => ({
+                ingredient: k.ingredient.trim().slice(0, 120),
+                uses: k.uses.trim().slice(0, 400),
+              }))
+          : [],
+        compliance_directive: buildComplianceDirective(productName, category, issues),
+        file_name: typeof item.file_name === 'string' ? item.file_name.trim().slice(0, 140) : '',
+        file_mime: typeof item.file_mime === 'string' ? item.file_mime.trim().slice(0, 80) : 'image/png',
+        has_artwork: false,
+        checked_corrections: Array.isArray(item.checked_corrections)
+          ? item.checked_corrections.filter((n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0)
+          : [],
+        officer_notes: typeof item.officer_notes === 'string' ? item.officer_notes.slice(0, 4000) : '',
+        created_at: typeof item.created_at === 'string' && item.created_at ? item.created_at : now,
+        updated_at: typeof item.updated_at === 'string' && item.updated_at ? item.updated_at : now,
+      };
+      saveAnalysis(record);
+      importedCount++;
+    }
+
+    res.json({ imported: importedCount, analyses: listAnalyses() });
   });
 
   app.get('/api/analyses/:id', (req: Request, res: Response) => {
@@ -324,14 +454,14 @@ async function startServer() {
     res.json(record);
   });
 
-  app.get('/api/analyses/:id/artwork', (req: Request, res: Response) => {
+  const serveArtworkPanel = (req: Request, res: Response, panelIndex: number) => {
     const id = String(req.params.id || '').trim();
-    if (!id || id.length > 100) {
-      res.status(400).json({ error: 'Invalid analysis identifier.' });
+    if (!id || id.length > 100 || !Number.isInteger(panelIndex) || panelIndex < 0 || panelIndex > 3) {
+      res.status(400).json({ error: 'Invalid artwork request.' });
       return;
     }
 
-    const artwork = getAnalysisArtwork(id);
+    const artwork = getAnalysisArtwork(id, panelIndex);
     if (!artwork || !ALLOWED_MIME_TYPES.has(artwork.mime_type)) {
       res.status(404).json({ error: 'Stored label artwork not found.' });
       return;
@@ -348,6 +478,15 @@ async function startServer() {
     );
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.send(artwork.data);
+  };
+
+  app.get('/api/analyses/:id/artwork', (req: Request, res: Response) => {
+    serveArtworkPanel(req, res, 0);
+  });
+
+  app.get('/api/analyses/:id/artworks/:index', (req: Request, res: Response) => {
+    const idx = Number(req.params.index);
+    serveArtworkPanel(req, res, idx);
   });
 
   app.patch('/api/analyses/:id', (req: Request, res: Response) => {
@@ -418,6 +557,27 @@ async function startServer() {
         return;
       }
       patch.manufacturer_address_detected = req.body.manufacturer_address_detected.trim().slice(0, 400);
+      hasAnyField = true;
+    }
+
+    if (req.body?.checked_corrections !== undefined) {
+      if (!Array.isArray(req.body.checked_corrections)) {
+        res.status(400).json({ error: 'Expected an array of checked correction indices.' });
+        return;
+      }
+      const cleanChecked = (req.body.checked_corrections as unknown[]).filter(
+        (n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 200
+      );
+      patch.checked_corrections = Array.from(new Set<number>(cleanChecked)).sort((a, b) => a - b);
+      hasAnyField = true;
+    }
+
+    if (req.body?.officer_notes !== undefined) {
+      if (typeof req.body.officer_notes !== 'string') {
+        res.status(400).json({ error: 'Officer notes must be a string.' });
+        return;
+      }
+      patch.officer_notes = req.body.officer_notes.slice(0, 4000);
       hasAnyField = true;
     }
 

@@ -6,22 +6,24 @@ import {
   Clock,
   FileText,
   Loader2,
+  Plus,
   Upload,
   X,
 } from 'lucide-react';
 import type { AnalysisSummary, UsageSnapshot } from '../../shared/types.ts';
+import { optimizeLabelFile } from '../utils/imageCompress.ts';
 import { RegulationLinkedText } from './RegulationLinkedText.tsx';
 import { UsageRateCard } from './UsageRateCard.tsx';
 
 interface InspectorViewProps {
-  selectedFile: File | null;
-  previewUrl: string | null;
+  selectedFiles: File[];
+  previewUrls: string[];
   isAnalyzing: boolean;
   errorMessage: string | null;
   recentAnalyses: AnalysisSummary[];
   usage: UsageSnapshot | null;
   usageLoading: boolean;
-  onSelectFile: (file: File | null) => void;
+  onSelectFiles: (files: File[]) => void;
   onSubmitAnalysis: () => void;
   onCancelAnalysis: () => void;
   onOpenAnalysis: (id: string) => void;
@@ -32,6 +34,7 @@ interface InspectorViewProps {
   onUpdateUsageLimits: (payload: { daily_limit: number; rpm_limit: number }) => Promise<boolean>;
 }
 
+const MAX_FILES = 4;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']);
 
@@ -56,14 +59,14 @@ function formatElapsed(seconds: number): string {
 }
 
 export const InspectorView: React.FC<InspectorViewProps> = ({
-  selectedFile,
-  previewUrl,
+  selectedFiles,
+  previewUrls,
   isAnalyzing,
   errorMessage,
   recentAnalyses,
   usage,
   usageLoading,
-  onSelectFile,
+  onSelectFiles,
   onSubmitAnalysis,
   onCancelAnalysis,
   onOpenAnalysis,
@@ -75,9 +78,13 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isOptimizing, setIsOptimizing] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  const selectedFile = selectedFiles[0] || null;
+  const previewUrl = previewUrls[0] || null;
 
   useEffect(() => {
     if (!isAnalyzing) {
@@ -97,35 +104,55 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
     };
   }, [isAnalyzing]);
 
-  const validateAndPick = (file: File | undefined) => {
+  const validateAndAdd = async (incomingList: FileList | File[] | null, replaceAll = false) => {
     setLocalError(null);
     onClearError();
-    if (!file) return;
+    if (!incomingList || incomingList.length === 0) return;
 
-    if (!ACCEPTED_TYPES.has(file.type)) {
-      setLocalError('Unsupported format. Choose a PNG, JPG, WEBP image, or PDF document.');
+    const incoming = Array.from(incomingList);
+    const base = replaceAll ? [] : [...selectedFiles];
+    const remainingSlots = MAX_FILES - base.length;
+    if (remainingSlots <= 0) {
+      setLocalError(`Maximum of ${MAX_FILES} label panels per inspection reached.`);
       return;
     }
-    if (file.size > MAX_FILE_SIZE) {
-      setLocalError('File exceeds the 10 MB limit. Upload a smaller image or PDF.');
-      return;
+
+    const validToProcess: File[] = [];
+    for (const file of incoming.slice(0, remainingSlots)) {
+      if (!ACCEPTED_TYPES.has(file.type)) {
+        setLocalError('Unsupported format. Choose PNG, JPG, WEBP images, or a PDF document.');
+        return;
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        setLocalError(`"${file.name}" exceeds the 10 MB limit. Upload a smaller image or PDF.`);
+        return;
+      }
+      validToProcess.push(file);
     }
-    onSelectFile(file);
+
+    setIsOptimizing(true);
+    try {
+      const optimized = await Promise.all(validToProcess.map((f) => optimizeLabelFile(f)));
+      onSelectFiles([...base, ...optimized]);
+    } finally {
+      setIsOptimizing(false);
+    }
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
     if (isAnalyzing) return;
-    validateAndPick(e.dataTransfer.files?.[0]);
+    void validateAndAdd(e.dataTransfer.files, false);
   };
 
-  const handleRemove = (e: React.MouseEvent) => {
+  const handleRemoveAt = (e: React.MouseEvent, idx: number) => {
     e.stopPropagation();
     setLocalError(null);
     onClearError();
-    onSelectFile(null);
-    if (fileInputRef.current) {
+    const next = selectedFiles.filter((_, i) => i !== idx);
+    onSelectFiles(next);
+    if (next.length === 0 && fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
@@ -166,7 +193,7 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                 Submit packaging artwork
               </h2>
               <span className="type-sm text-[var(--ink-muted)] tabular-nums">
-                Max 10 MB per proof
+                Up to 4 panels · Max 10 MB each
               </span>
             </div>
 
@@ -317,58 +344,106 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                     }`}
                   >
                     {/* Subtle Studio Handwritten Annotation Cue */}
-                    {!selectedFile && (
+                    {selectedFiles.length === 0 && (
                       <span
                         aria-hidden="true"
                         className="hidden sm:block pointer-events-none absolute top-4 right-5 font-handwriting text-[22px] text-[var(--accent-ink)]/85 rotate-[6deg] select-none"
                       >
-                        Drop front or full wrap
+                        Drop front &amp; back panels
                       </span>
                     )}
 
                     <input
                       ref={fileInputRef}
                       type="file"
+                      multiple
                       accept=".png,.jpg,.jpeg,.webp,.pdf"
-                      onChange={(e) => validateAndPick(e.target.files?.[0])}
+                      onChange={(e) => {
+                        void validateAndAdd(e.target.files, false);
+                        if (fileInputRef.current) fileInputRef.current.value = '';
+                      }}
                       className="hidden"
                     />
 
-                    {selectedFile ? (
+                    {selectedFiles.length > 0 ? (
                       <div className="flex flex-col items-center">
-                        <div className="relative inline-block mb-4">
-                          {previewUrl && selectedFile.type !== 'application/pdf' ? (
-                            <div className="rounded-xl bg-[#E3ECD7] dark:bg-[#11241C] border border-[var(--border-subtle)] p-3">
-                              <img
-                                src={previewUrl}
-                                alt="Selected product label preview"
-                                referrerPolicy="no-referrer"
-                                className="max-h-60 max-w-full rounded-lg object-contain"
-                              />
-                            </div>
-                          ) : (
-                            <div className="w-36 h-44 rounded-xl border border-[var(--border-strong)] bg-[#E3ECD7] dark:bg-[#11241C] flex flex-col items-center justify-center p-4">
-                              <FileText className="w-9 h-9 text-[var(--accent-ink)] mb-2" />
-                              <span className="type-sm font-semibold text-[var(--ink-secondary)]">
-                                PDF proof
-                              </span>
-                            </div>
-                          )}
+                        <div
+                          className={`grid gap-4 w-full justify-items-center mb-4 ${
+                            selectedFiles.length === 1
+                              ? 'grid-cols-1'
+                              : selectedFiles.length === 2
+                              ? 'grid-cols-2 max-w-lg'
+                              : 'grid-cols-2 sm:grid-cols-4 max-w-2xl'
+                          }`}
+                        >
+                          {selectedFiles.map((file, idx) => {
+                            const url = previewUrls[idx];
+                            const panelLabel =
+                              selectedFiles.length === 1
+                                ? file.name
+                                : idx === 0
+                                ? 'Panel 1 (Front)'
+                                : idx === 1
+                                ? 'Panel 2 (Back)'
+                                : `Panel ${idx + 1}`;
+                            return (
+                              <div key={`${file.name}-${idx}`} className="relative flex flex-col items-center">
+                                {url && file.type !== 'application/pdf' ? (
+                                  <div className="rounded-xl bg-[#E3ECD7] dark:bg-[#11241C] border border-[var(--border-subtle)] p-2.5">
+                                    <img
+                                      src={url}
+                                      alt={`Selected label panel ${idx + 1}`}
+                                      referrerPolicy="no-referrer"
+                                      className={`${
+                                        selectedFiles.length === 1 ? 'max-h-60' : 'h-36 w-32'
+                                      } max-w-full rounded-lg object-contain`}
+                                    />
+                                  </div>
+                                ) : (
+                                  <div className="w-32 h-36 rounded-xl border border-[var(--border-strong)] bg-[#E3ECD7] dark:bg-[#11241C] flex flex-col items-center justify-center p-3">
+                                    <FileText className="w-8 h-8 text-[var(--accent-ink)] mb-1.5" />
+                                    <span className="type-sm font-semibold text-[var(--ink-secondary)]">
+                                      PDF proof
+                                    </span>
+                                  </div>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleRemoveAt(e, idx)}
+                                  aria-label={`Remove ${file.name}`}
+                                  className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-[var(--ink-primary)] text-[var(--surface-sheet)] flex items-center justify-center shadow-xs hover:bg-[var(--status-err-ink)] hover:text-white transition-colors duration-150 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                                <p className="mt-1.5 type-sm font-medium text-[var(--ink-primary)] max-w-[140px] truncate">
+                                  {panelLabel}
+                                </p>
+                                <p className="text-[12px] tabular-nums text-[var(--ink-muted)]">
+                                  {formatBytes(file.size)}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {selectedFiles.length < MAX_FILES && (
                           <button
                             type="button"
-                            onClick={handleRemove}
-                            aria-label="Remove selected file"
-                            className="absolute -top-2.5 -right-2.5 w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--surface-sheet)] flex items-center justify-center shadow-xs hover:bg-[var(--status-err-ink)] hover:text-white transition-colors duration-150 cursor-pointer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              fileInputRef.current?.click();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--accent-primary)]/45 bg-[var(--accent-tint)]/60 hover:bg-[var(--accent-tint)] text-[var(--accent-ink)] type-sm font-semibold transition-colors cursor-pointer"
                           >
-                            <X className="w-4 h-4" />
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Add another panel ({selectedFiles.length}/{MAX_FILES})</span>
                           </button>
-                        </div>
-                        <p className="type-body font-semibold text-[var(--ink-primary)] max-w-md truncate">
-                          {selectedFile.name}
-                        </p>
-                        <p className="mt-1 type-sm tabular-nums text-[var(--ink-muted)]">
-                          {formatBytes(selectedFile.size)} · Click to replace artwork
-                        </p>
+                        )}
+                        {isOptimizing && (
+                          <p className="mt-2 type-sm text-[var(--accent-ink)]">
+                            Optimizing large image for fast upload...
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <div className="flex flex-col items-center max-w-md mx-auto">
@@ -386,8 +461,8 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                             ? 'Release packaging artwork to inspect'
                             : 'Drop label artwork here, or browse files'}
                         </p>
-                        <p className="mt-2 type-body text-[var(--ink-muted)] max-w-[42ch]">
-                          Provide a crisp front panel or full-wrap packaging proof for clause-by-clause NAFDAC compliance review.
+                        <p className="mt-2 type-body text-[var(--ink-muted)] max-w-[44ch]">
+                          Upload a single full wrap or separate front, back, and carton photos (up to 4 panels) for clause-by-clause NAFDAC compliance review.
                         </p>
                       </div>
                     )}
@@ -409,7 +484,7 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                   >
                     <button
                       type="button"
-                      disabled={!selectedFile || isAnalyzing}
+                      disabled={selectedFiles.length === 0 || isAnalyzing || isOptimizing}
                       onClick={onSubmitAnalysis}
                       className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full type-body font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:scale-[0.98] text-white transition-all duration-150 ease-[var(--ease-snappy)] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)]"
                     >

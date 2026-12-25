@@ -24,8 +24,8 @@ import { RegulationLinkedText } from './RegulationLinkedText.tsx';
 
 interface ResultsViewProps {
   analysis: ComplianceAnalysis;
-  previewUrl: string | null;
-  previewMime: string | null;
+  previewUrls: string[];
+  previewMimes: string[];
   isSaving: boolean;
   onSelectRegulation: (section: string) => void;
   onSelectIngredient: (ingredient: string) => void;
@@ -37,6 +37,8 @@ interface ResultsViewProps {
     brand_name: string;
     manufacturer_address_detected: string;
   }) => Promise<boolean>;
+  onUpdateCheckedCorrections: (indices: number[]) => void;
+  onUpdateOfficerNotes: (notes: string) => Promise<boolean>;
   onNotify?: (message: string) => void;
 }
 
@@ -98,8 +100,8 @@ function escapeRegExp(value: string): string {
 
 export const ResultsView: React.FC<ResultsViewProps> = ({
   analysis,
-  previewUrl,
-  previewMime,
+  previewUrls,
+  previewMimes,
   isSaving,
   onSelectRegulation,
   onSelectIngredient,
@@ -107,21 +109,65 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onEditIssue,
   onDeleteIssue,
   onUpdateMetadata,
+  onUpdateCheckedCorrections,
+  onUpdateOfficerNotes,
   onNotify,
 }) => {
-  const resolvedArtworkUrl =
-    previewUrl ||
-    (analysis.has_artwork
-      ? `/api/analyses/${encodeURIComponent(analysis.id)}/artwork`
-      : null);
-  const resolvedArtworkMime = previewMime || analysis.file_mime || 'image/png';
+  const artworkPanels = useMemo(() => {
+    if (previewUrls.length > 0) {
+      return previewUrls.map((url, idx) => ({
+        src: url,
+        mimeType: previewMimes[idx] || analysis.file_mime || 'image/png',
+        label:
+          previewUrls.length === 1
+            ? analysis.file_name || 'Submitted artwork'
+            : idx === 0
+            ? 'Panel 1 (Front)'
+            : idx === 1
+            ? 'Panel 2 (Back)'
+            : `Panel ${idx + 1}`,
+      }));
+    }
+    const count = analysis.artwork_count ?? (analysis.has_artwork ? 1 : 0);
+    if (count <= 0) return [];
+    const mimes = analysis.artwork_mimes || [];
+    return Array.from({ length: count }, (_, idx) => ({
+      src:
+        idx === 0
+          ? `/api/analyses/${encodeURIComponent(analysis.id)}/artwork`
+          : `/api/analyses/${encodeURIComponent(analysis.id)}/artworks/${idx}`,
+      mimeType: mimes[idx] || analysis.file_mime || 'image/png',
+      label:
+        count === 1
+          ? analysis.file_name || 'Submitted artwork'
+          : idx === 0
+          ? 'Panel 1 (Front)'
+          : idx === 1
+          ? 'Panel 2 (Back)'
+          : `Panel ${idx + 1}`,
+    }));
+  }, [
+    previewUrls,
+    previewMimes,
+    analysis.id,
+    analysis.has_artwork,
+    analysis.artwork_count,
+    analysis.artwork_mimes,
+    analysis.file_mime,
+    analysis.file_name,
+  ]);
+
+  const [activePanelIndex, setActivePanelIndex] = useState(0);
+  const currentPanel = artworkPanels[activePanelIndex] || artworkPanels[0] || null;
+  const resolvedArtworkUrl = currentPanel?.src || null;
+  const resolvedArtworkMime = currentPanel?.mimeType || analysis.file_mime || 'image/png';
 
   const [hoveredIssueText, setHoveredIssueText] = useState<string>('');
   const [hoveredIngredient, setHoveredIngredient] = useState<string>('');
   const [copiedDirective, setCopiedDirective] = useState(false);
   const [copiedChecklist, setCopiedChecklist] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [showLabelPreview, setShowLabelPreview] = useState<boolean>(Boolean(resolvedArtworkUrl));
+  const [showLabelPreview, setShowLabelPreview] = useState<boolean>(artworkPanels.length > 0);
   const [artworkLoadFailed, setArtworkLoadFailed] = useState(false);
   const [pinArtwork, setPinArtwork] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -135,10 +181,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const [metaError, setMetaError] = useState<string | null>(null);
 
   const [ingredientFilter, setIngredientFilter] = useState('');
-  const [checkedCorrections, setCheckedCorrections] = useState<Set<number>>(() => new Set());
+  const [checkedCorrections, setCheckedCorrections] = useState<Set<number>>(
+    () => new Set(analysis.checked_corrections || [])
+  );
+  const [officerNotesDraft, setOfficerNotesDraft] = useState<string>(analysis.officer_notes || '');
+  const [notesDirty, setNotesDirty] = useState(false);
 
   useEffect(() => {
-    setShowLabelPreview(Boolean(resolvedArtworkUrl));
+    setShowLabelPreview(artworkPanels.length > 0);
+    setActivePanelIndex(0);
     setArtworkLoadFailed(false);
     setLightboxOpen(false);
     setSeverityFilter('All');
@@ -148,8 +199,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setEditAddress(analysis.manufacturer_address_detected);
     setMetaError(null);
     setIngredientFilter('');
-    setCheckedCorrections(new Set());
-  }, [analysis.id, resolvedArtworkUrl]);
+    setCheckedCorrections(new Set(analysis.checked_corrections || []));
+    setOfficerNotesDraft(analysis.officer_notes || '');
+    setNotesDirty(false);
+  }, [analysis.id, artworkPanels.length]);
 
   useEffect(() => {
     if (!isEditingMeta) {
@@ -291,8 +344,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       } else {
         next.add(index);
       }
+      onUpdateCheckedCorrections(Array.from(next).sort((a: number, b: number) => a - b));
       return next;
     });
+  };
+
+  const handleSaveOfficerNotes = async () => {
+    const ok = await onUpdateOfficerNotes(officerNotesDraft);
+    if (ok) {
+      setNotesDirty(false);
+    }
   };
 
   const formattedDate = new Date(analysis.updated_at || analysis.created_at).toLocaleString(undefined, {
@@ -827,6 +888,40 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               </ol>
             </section>
           )}
+
+          {/* Private Internal Officer Notes (Persisted in DB, never printed on Applicant Advisory) */}
+          <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl p-6 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)] no-print">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[var(--border-subtle)]">
+              <div>
+                <h2 className="font-display-tight font-bold text-[var(--ink-primary)]">
+                  Internal officer notes
+                </h2>
+                <p className="type-sm text-[var(--ink-muted)] mt-0.5">
+                  Private to NAFDAC vetting records · Excluded from the printed Official Compliance Advisory.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!notesDirty || isSaving}
+                onClick={handleSaveOfficerNotes}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-white type-sm font-semibold transition-colors cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{notesDirty ? 'Save notes' : 'Saved'}</span>
+              </button>
+            </div>
+            <textarea
+              value={officerNotesDraft}
+              onChange={(e) => {
+                setOfficerNotesDraft(e.target.value);
+                setNotesDirty(true);
+              }}
+              rows={3}
+              placeholder="Record internal follow-up remarks, NAPAMS file numbers, or supervisor comments..."
+              aria-label="Internal officer notes"
+              className="mt-4 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-page)] px-4 py-3 type-body text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)] resize-y"
+            />
+          </section>
         </div>
 
         {/* Left Inspection Rail (4 cols): Studio-Plinth Artwork Proof, Reasoning & Ingredient Pills */}
@@ -869,6 +964,28 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              {artworkPanels.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                  {artworkPanels.map((panel, idx) => (
+                    <button
+                      key={`${panel.src}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        setActivePanelIndex(idx);
+                        setArtworkLoadFailed(false);
+                      }}
+                      className={`px-3 py-1 rounded-full type-sm font-medium border transition-colors cursor-pointer ${
+                        idx === activePanelIndex
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45 text-[var(--accent-ink)] font-semibold'
+                          : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      Panel {idx + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {resolvedArtworkMime === 'application/pdf' ? (
                 <button
@@ -1051,13 +1168,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         </div>
       </div>
 
-      {/* Interactive Zoom / Pan / Rotate Artwork Lightbox */}
+      {/* Interactive Zoom / Pan / Rotate Artwork Lightbox (Portaled to document.body) */}
       {lightboxOpen && hasDisplayableArtwork && resolvedArtworkUrl && (
         <ArtworkLightboxModal
           src={resolvedArtworkUrl}
           mimeType={resolvedArtworkMime}
           fileName={analysis.file_name}
           productName={analysis.product_name}
+          panels={artworkPanels}
+          initialPanelIndex={activePanelIndex}
           onClose={() => setLightboxOpen(false)}
         />
       )}

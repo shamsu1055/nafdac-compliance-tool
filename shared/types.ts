@@ -32,6 +32,10 @@ export interface ComplianceAnalysis {
   file_name: string;
   file_mime: string;
   has_artwork?: boolean;
+  artwork_count?: number;
+  artwork_mimes?: string[];
+  checked_corrections?: number[];
+  officer_notes?: string;
   created_at: string;
   updated_at: string;
 }

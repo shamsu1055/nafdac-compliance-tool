@@ -17,6 +17,40 @@ import { RegulationsLibraryView } from './components/RegulationsLibraryView.tsx'
 import { ResultsView } from './components/ResultsView.tsx';
 import { type AppView, TopHeader } from './components/TopHeader.tsx';
 
+const LOCAL_ARCHIVE_KEY = 'nafdac_local_archive_v1';
+
+function readLocalArchive(): ComplianceAnalysis[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ARCHIVE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ComplianceAnalysis[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function mirrorAnalysisToLocal(record: ComplianceAnalysis): ComplianceAnalysis[] {
+  const existing = readLocalArchive().filter((a) => a.id !== record.id);
+  const next = [record, ...existing].slice(0, 25);
+  try {
+    localStorage.setItem(LOCAL_ARCHIVE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore quota errors
+  }
+  return next;
+}
+
+function removeAnalysisFromLocal(id: string): ComplianceAnalysis[] {
+  const next = readLocalArchive().filter((a) => a.id !== id);
+  try {
+    localStorage.setItem(LOCAL_ARCHIVE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>('landing');
   const [isExitingHero, setIsExitingHero] = useState(false);
@@ -28,17 +62,20 @@ export default function App() {
     typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
   );
 
-  // Upload & analysis state
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewMime, setPreviewMime] = useState<string | null>(null);
+  // Upload & analysis state (supports 1 to 4 packaging panels)
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [previewMimes, setPreviewMimes] = useState<string[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const analysisAbortRef = useRef<AbortController | null>(null);
 
-  // Active analysis & persistent SQLite data
+  // Active analysis & persistent SQLite data + local browser mirror
   const [activeAnalysis, setActiveAnalysis] = useState<ComplianceAnalysis | null>(null);
   const [historyList, setHistoryList] = useState<AnalysisSummary[]>([]);
+  const [localBackupCount, setLocalBackupCount] = useState<number>(() =>
+    typeof window !== 'undefined' ? readLocalArchive().length : 0
+  );
   const [historyLoading, setHistoryLoading] = useState(true);
   const [regulations, setRegulations] = useState<RegulationRecord[]>([]);
   const [regulationsLoading, setRegulationsLoading] = useState(true);
@@ -66,20 +103,20 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toastMessage]);
 
-  // Clean up object URLs on file change
+  // Clean up object URLs on file list change
   useEffect(() => {
-    if (!selectedFile) {
-      setPreviewUrl(null);
-      setPreviewMime(null);
+    if (selectedFiles.length === 0) {
+      setPreviewUrls([]);
+      setPreviewMimes([]);
       return;
     }
-    const url = URL.createObjectURL(selectedFile);
-    setPreviewUrl(url);
-    setPreviewMime(selectedFile.type);
+    const urls = selectedFiles.map((f) => URL.createObjectURL(f));
+    setPreviewUrls(urls);
+    setPreviewMimes(selectedFiles.map((f) => f.type));
     return () => {
-      URL.revokeObjectURL(url);
+      urls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [selectedFile]);
+  }, [selectedFiles]);
 
   const fetchHistory = useCallback(async () => {
     try {
@@ -216,7 +253,7 @@ export default function App() {
   }, []);
 
   const handleStartNewInspection = () => {
-    setSelectedFile(null);
+    setSelectedFiles([]);
     setAnalyzeError(null);
     setActiveAnalysis(null);
     setMorphOrigin('initial');
@@ -225,7 +262,7 @@ export default function App() {
   };
 
   const handleSubmitAnalysis = async () => {
-    if (!selectedFile) return;
+    if (selectedFiles.length === 0) return;
     analysisAbortRef.current?.abort();
     const controller = new AbortController();
     analysisAbortRef.current = controller;
@@ -235,7 +272,9 @@ export default function App() {
 
     try {
       const formData = new FormData();
-      formData.append('file', selectedFile);
+      selectedFiles.forEach((file) => {
+        formData.append('files', file);
+      });
       formData.append('category', 'Cosmetics');
 
       const res = await fetch('/api/analyze', {
@@ -249,7 +288,9 @@ export default function App() {
         throw new Error(data.error || 'Label compliance analysis failed.');
       }
 
-      setActiveAnalysis(data as ComplianceAnalysis);
+      const saved = data as ComplianceAnalysis;
+      setActiveAnalysis(saved);
+      setLocalBackupCount(mirrorAnalysisToLocal(saved).length);
       setActiveView('results');
       window.scrollTo({ top: 0, behavior: 'auto' });
       fetchHistory();
@@ -282,8 +323,10 @@ export default function App() {
         throw new Error(data.error || 'Could not load saved analysis.');
       }
       // Clear current upload preview since this is a previously archived record
-      setSelectedFile(null);
-      setActiveAnalysis(data as ComplianceAnalysis);
+      setSelectedFiles([]);
+      const loaded = data as ComplianceAnalysis;
+      setActiveAnalysis(loaded);
+      setLocalBackupCount(mirrorAnalysisToLocal(loaded).length);
       setActiveView('results');
       window.scrollTo({ top: 0, behavior: 'auto' });
     } catch (err) {
@@ -304,7 +347,9 @@ export default function App() {
       if (!res.ok) {
         throw new Error(data.error || 'Failed to save finding changes.');
       }
-      setActiveAnalysis(data as ComplianceAnalysis);
+      const updated = data as ComplianceAnalysis;
+      setActiveAnalysis(updated);
+      setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
       fetchHistory();
       showToast('Compliance findings updated');
     } catch (err) {
@@ -331,7 +376,9 @@ export default function App() {
       if (!res.ok) {
         throw new Error(data.error || 'Failed to save product details.');
       }
-      setActiveAnalysis(data as ComplianceAnalysis);
+      const updated = data as ComplianceAnalysis;
+      setActiveAnalysis(updated);
+      setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
       fetchHistory();
       showToast('Product details updated');
       return true;
@@ -340,6 +387,112 @@ export default function App() {
       return false;
     } finally {
       setIsSavingEdits(false);
+    }
+  };
+
+  const handleUpdateCheckedCorrections = async (indices: number[]) => {
+    if (!activeAnalysis) return;
+    try {
+      const res = await fetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checked_corrections: indices }),
+      });
+      if (res.ok) {
+        const updated = (await res.json()) as ComplianceAnalysis;
+        setActiveAnalysis(updated);
+        setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+      }
+    } catch {
+      // keep optimistic UI state
+    }
+  };
+
+  const handleUpdateOfficerNotes = async (notes: string): Promise<boolean> => {
+    if (!activeAnalysis) return false;
+    setIsSavingEdits(true);
+    try {
+      const res = await fetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ officer_notes: notes }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not save internal officer notes.');
+      }
+      const updated = data as ComplianceAnalysis;
+      setActiveAnalysis(updated);
+      setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+      showToast('Internal officer notes saved');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save notes.');
+      return false;
+    } finally {
+      setIsSavingEdits(false);
+    }
+  };
+
+  const handleExportArchiveBackup = async () => {
+    try {
+      const res = await fetch('/api/analyses/export');
+      if (!res.ok) throw new Error('Could not export archive backup.');
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const dateStr = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `nafdac-vetting-backup-${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Archive backup downloaded');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Backup export failed.');
+    }
+  };
+
+  const importAnalysesPayload = async (analyses: ComplianceAnalysis[]) => {
+    const res = await fetch('/api/analyses/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ analyses }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Could not import backup records.');
+    }
+    setHistoryList(data.analyses || []);
+    showToast(`Restored ${data.imported} vetting ${data.imported === 1 ? 'record' : 'records'}`);
+  };
+
+  const handleImportBackupFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const list = Array.isArray(parsed?.analyses) ? parsed.analyses : Array.isArray(parsed) ? parsed : [];
+      if (list.length === 0) {
+        throw new Error('Backup file contains no vetting records.');
+      }
+      await importAnalysesPayload(list);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Invalid backup file.');
+    }
+  };
+
+  const handleRestoreLocalBackup = async () => {
+    try {
+      const localRecords = readLocalArchive();
+      if (localRecords.length === 0) {
+        showToast('No browser backup records found.');
+        return;
+      }
+      await importAnalysesPayload(localRecords);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Restore failed.');
     }
   };
 
@@ -383,6 +536,7 @@ export default function App() {
         throw new Error('Could not delete inspection record.');
       }
       setHistoryList((prev) => prev.filter((item) => item.id !== id));
+      setLocalBackupCount(removeAnalysisFromLocal(id).length);
       if (activeAnalysis?.id === id) {
         setActiveAnalysis(null);
       }
@@ -442,14 +596,14 @@ export default function App() {
             <div key={activeView} className="view-fade-enter">
               {activeView === 'inspector' && (
                 <InspectorView
-                  selectedFile={selectedFile}
-                  previewUrl={previewUrl}
+                  selectedFiles={selectedFiles}
+                  previewUrls={previewUrls}
                   isAnalyzing={isAnalyzing}
                   errorMessage={analyzeError}
                   recentAnalyses={historyList}
                   usage={usageSnapshot}
                   usageLoading={usageLoading}
-                  onSelectFile={setSelectedFile}
+                  onSelectFiles={setSelectedFiles}
                   onSubmitAnalysis={handleSubmitAnalysis}
                   onCancelAnalysis={handleCancelAnalysis}
                   onOpenAnalysis={handleOpenSavedAnalysis}
@@ -464,8 +618,8 @@ export default function App() {
               {activeView === 'results' && activeAnalysis && (
                 <ResultsView
                   analysis={activeAnalysis}
-                  previewUrl={previewUrl}
-                  previewMime={previewMime}
+                  previewUrls={previewUrls}
+                  previewMimes={previewMimes}
                   isSaving={isSavingEdits}
                   onSelectRegulation={setSelectedRegulation}
                   onSelectIngredient={setSelectedIngredient}
@@ -473,6 +627,8 @@ export default function App() {
                   onEditIssue={(issue) => setEditingIssueModal({ open: true, issue })}
                   onDeleteIssue={handleDeleteIssue}
                   onUpdateMetadata={handleUpdateMetadata}
+                  onUpdateCheckedCorrections={handleUpdateCheckedCorrections}
+                  onUpdateOfficerNotes={handleUpdateOfficerNotes}
                   onNotify={showToast}
                 />
               )}
@@ -492,9 +648,13 @@ export default function App() {
                 <HistoryView
                   analyses={historyList}
                   loading={historyLoading}
+                  localBackupCount={localBackupCount}
                   onOpenAnalysis={handleOpenSavedAnalysis}
                   onDeleteAnalysis={handleDeleteSavedAnalysis}
                   onNewInspection={handleStartNewInspection}
+                  onExportBackup={handleExportArchiveBackup}
+                  onImportBackupFile={handleImportBackupFile}
+                  onRestoreLocalBackup={handleRestoreLocalBackup}
                 />
               )}
 

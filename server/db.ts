@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import fs from 'fs';
 import path from 'path';
 import type {
   AnalysisSummary,
@@ -12,7 +13,11 @@ import type {
 } from '../shared/types.ts';
 import { loadVerbatimCosmeticsRegulations } from './regulationsParser.ts';
 
-const DB_PATH = path.resolve(process.cwd(), 'nafdac_regulations.db');
+const DB_PATH = process.env.DATABASE_PATH
+  ? path.resolve(process.env.DATABASE_PATH)
+  : path.resolve(process.cwd(), 'nafdac_regulations.db');
+
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
@@ -49,6 +54,8 @@ db.exec(`
     directive_json TEXT NOT NULL,
     file_name TEXT NOT NULL DEFAULT '',
     file_mime TEXT NOT NULL DEFAULT '',
+    checked_corrections_json TEXT NOT NULL DEFAULT '[]',
+    officer_notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -66,6 +73,16 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS analysis_artwork_items (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    panel_index INTEGER NOT NULL,
+    file_name TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (analysis_id, panel_index)
+  );
+
   CREATE TABLE IF NOT EXISTS api_usage_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     model TEXT NOT NULL,
@@ -81,6 +98,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_api_usage_date_model ON api_usage_log (pacific_date, model);
   CREATE INDEX IF NOT EXISTS idx_api_usage_created ON api_usage_log (created_at);
 `);
+
+// Safe idempotent schema migrations for existing SQLite databases
+const analysesColumns = new Set(
+  db
+    .prepare('PRAGMA table_info(analyses)')
+    .all<{ name: string }>()
+    .map((c) => c.name)
+);
+if (!analysesColumns.has('checked_corrections_json')) {
+  db.exec("ALTER TABLE analyses ADD COLUMN checked_corrections_json TEXT NOT NULL DEFAULT '[]'");
+}
+if (!analysesColumns.has('officer_notes')) {
+  db.exec("ALTER TABLE analyses ADD COLUMN officer_notes TEXT NOT NULL DEFAULT ''");
+}
 
 // Synchronize regulations table strictly verbatim from the official Gazette text file
 const { sourceHash, rawText: VERBATIM_GAZETTE_TEXT, entries: VERBATIM_ENTRIES } =
@@ -153,7 +184,6 @@ const PRIORITY_MAP: Record<string, string[]> = {
     'inci',
   ],
   'Regulation 7(4)': ['10cm', 'small container'],
-  'Regulation 7(3)': ['processing in another country', 'country of manufacture'],
   'Regulation 7(1)': [
     'manufacturer name',
     'location address',
@@ -161,8 +191,10 @@ const PRIORITY_MAP: Record<string, string[]> = {
     'packer',
     'country of origin',
     'manufacturer address',
+    'distributor address',
     'factory address',
   ],
+  'Regulation 7(3)': ['processing in another country', 'processed in another country'],
   'Regulation 6(1)': ['net content', 'metric system', 'average net', 'weight', 'volume', 'quantity', 'net weight'],
   'Regulation 10': ['storage conditions', 'storage condition', 'store in', 'keep in', 'storage instruction', 'temperature'],
   'Regulation 11(1)': ['trademark', 'wrong impression of the nature'],
@@ -229,6 +261,15 @@ function tokenize(text: string): Set<string> {
 export function getRelevantRegulationsContext(_category: ProductCategory): string {
   // Supply the complete, exact verbatim Cosmetics Products Labelling Regulations, 2021 text
   return VERBATIM_GAZETTE_TEXT;
+}
+
+export function getValidRegulationSections(): string[] {
+  return db
+    .prepare(
+      "SELECT section_number FROM regulations WHERE section_number NOT IN ('Preamble & Enactment', 'Enactment') ORDER BY id ASC"
+    )
+    .all<{ section_number: string }>()
+    .map((r) => r.section_number);
 }
 
 export function matchRegulationForIssue(issueDescription: string, _category: ProductCategory): string {
@@ -411,12 +452,25 @@ interface AnalysisRow {
   directive_json: string;
   file_name: string;
   file_mime: string;
+  checked_corrections_json?: string;
+  officer_notes?: string;
   has_artwork?: number;
   created_at: string;
   updated_at: string;
 }
 
-function hydrateAnalysis(row: AnalysisRow): ComplianceAnalysis {
+function hydrateAnalysis(row: AnalysisRow, artworkMimes: string[] = []): ComplianceAnalysis {
+  let checkedCorrections: number[] = [];
+  try {
+    const parsed = JSON.parse(row.checked_corrections_json || '[]');
+    if (Array.isArray(parsed)) {
+      checkedCorrections = parsed.filter((n): n is number => Number.isInteger(n) && n >= 0);
+    }
+  } catch {
+    checkedCorrections = [];
+  }
+
+  const count = artworkMimes.length > 0 ? artworkMimes.length : row.has_artwork ? 1 : 0;
   return {
     id: row.id,
     product_name: row.product_name,
@@ -432,7 +486,11 @@ function hydrateAnalysis(row: AnalysisRow): ComplianceAnalysis {
     compliance_directive: JSON.parse(row.directive_json) as string[],
     file_name: row.file_name,
     file_mime: row.file_mime,
-    has_artwork: Boolean(row.has_artwork),
+    has_artwork: count > 0,
+    artwork_count: count,
+    artwork_mimes: artworkMimes.length > 0 ? artworkMimes : count > 0 ? [row.file_mime || 'image/png'] : [],
+    checked_corrections: checkedCorrections,
+    officer_notes: row.officer_notes || '',
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -444,8 +502,22 @@ export function saveAnalysis(analysis: ComplianceAnalysis): void {
       id, product_name, brand_name, product_category, manufacturer_address,
       compliance_status, analysis_reasoning, issues_json, suggested_corrections_json,
       ingredients_json, key_ingredient_uses_json, directive_json,
-      file_name, file_mime, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      file_name, file_mime, checked_corrections_json, officer_notes, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      product_name = excluded.product_name,
+      brand_name = excluded.brand_name,
+      manufacturer_address = excluded.manufacturer_address,
+      compliance_status = excluded.compliance_status,
+      analysis_reasoning = excluded.analysis_reasoning,
+      issues_json = excluded.issues_json,
+      suggested_corrections_json = excluded.suggested_corrections_json,
+      ingredients_json = excluded.ingredients_json,
+      key_ingredient_uses_json = excluded.key_ingredient_uses_json,
+      directive_json = excluded.directive_json,
+      checked_corrections_json = excluded.checked_corrections_json,
+      officer_notes = excluded.officer_notes,
+      updated_at = excluded.updated_at
   `).run(
     analysis.id,
     analysis.product_name,
@@ -461,6 +533,8 @@ export function saveAnalysis(analysis: ComplianceAnalysis): void {
     JSON.stringify(analysis.compliance_directive),
     analysis.file_name,
     analysis.file_mime,
+    JSON.stringify(analysis.checked_corrections || []),
+    analysis.officer_notes || '',
     analysis.created_at,
     analysis.updated_at
   );
@@ -516,24 +590,63 @@ export function saveAnalysisArtwork(analysisId: string, mimeType: string, data: 
   `).run(analysisId, mimeType, data, new Date().toISOString());
 }
 
+export function saveAnalysisArtworks(
+  analysisId: string,
+  items: Array<{ fileName: string; mimeType: string; data: Buffer }>
+): void {
+  if (items.length === 0) return;
+  const now = new Date().toISOString();
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM analysis_artwork_items WHERE analysis_id = ?').run(analysisId);
+    const stmt = db.prepare(`
+      INSERT INTO analysis_artwork_items (analysis_id, panel_index, file_name, mime_type, data, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    items.forEach((item, index) => {
+      stmt.run(analysisId, index, item.fileName, item.mimeType, item.data, now);
+    });
+    // Mirror panel 0 into legacy analysis_artworks table for backward compatibility
+    saveAnalysisArtwork(analysisId, items[0].mimeType, items[0].data);
+  });
+  tx();
+}
+
 export function getAnalysisArtwork(
-  analysisId: string
+  analysisId: string,
+  panelIndex = 0
 ): { mime_type: string; data: Buffer } | undefined {
-  return db
-    .prepare('SELECT mime_type, data FROM analysis_artworks WHERE analysis_id = ?')
-    .get<{ mime_type: string; data: Buffer }>(analysisId);
+  const item = db
+    .prepare(
+      'SELECT mime_type, data FROM analysis_artwork_items WHERE analysis_id = ? AND panel_index = ?'
+    )
+    .get<{ mime_type: string; data: Buffer }>(analysisId, panelIndex);
+  if (item) return item;
+  if (panelIndex === 0) {
+    return db
+      .prepare('SELECT mime_type, data FROM analysis_artworks WHERE analysis_id = ?')
+      .get<{ mime_type: string; data: Buffer }>(analysisId);
+  }
+  return undefined;
 }
 
 export function getAnalysisById(id: string): ComplianceAnalysis | undefined {
   const row = db
     .prepare(`
       SELECT a.*,
-        EXISTS(SELECT 1 FROM analysis_artworks aw WHERE aw.analysis_id = a.id) AS has_artwork
+        (EXISTS(SELECT 1 FROM analysis_artwork_items ai WHERE ai.analysis_id = a.id)
+          OR EXISTS(SELECT 1 FROM analysis_artworks aw WHERE aw.analysis_id = a.id)) AS has_artwork
       FROM analyses a
       WHERE a.id = ?
     `)
     .get<AnalysisRow>(id);
-  return row ? hydrateAnalysis(row) : undefined;
+  if (!row) return undefined;
+
+  const itemMimes = db
+    .prepare('SELECT mime_type FROM analysis_artwork_items WHERE analysis_id = ? ORDER BY panel_index ASC')
+    .all<{ mime_type: string }>(id)
+    .map((r) => r.mime_type);
+
+  return hydrateAnalysis(row, itemMimes);
 }
 
 export interface AnalysisPatchPayload {
@@ -542,6 +655,8 @@ export interface AnalysisPatchPayload {
   product_name?: string;
   brand_name?: string;
   manufacturer_address_detected?: string;
+  checked_corrections?: number[];
+  officer_notes?: string;
 }
 
 export function updateAnalysisRecord(
@@ -556,6 +671,8 @@ export function updateAnalysisRecord(
   const nextBrandName = payload.brand_name ?? existing.brand_name;
   const nextAddress = payload.manufacturer_address_detected ?? existing.manufacturer_address_detected;
   const nextCorrections = payload.suggested_corrections ?? existing.suggested_corrections;
+  const nextChecked = payload.checked_corrections ?? existing.checked_corrections ?? [];
+  const nextNotes = payload.officer_notes ?? existing.officer_notes ?? '';
   const status: ComplianceStatus = nextIssues.length === 0 ? 'Compliant' : 'Non-Compliant';
   const directive = buildComplianceDirective(nextProductName, existing.product_category, nextIssues);
   const now = new Date().toISOString();
@@ -569,6 +686,8 @@ export function updateAnalysisRecord(
         issues_json = ?,
         suggested_corrections_json = ?,
         directive_json = ?,
+        checked_corrections_json = ?,
+        officer_notes = ?,
         updated_at = ?
     WHERE id = ?
   `).run(
@@ -579,11 +698,22 @@ export function updateAnalysisRecord(
     JSON.stringify(nextIssues),
     JSON.stringify(nextCorrections),
     JSON.stringify(directive),
+    JSON.stringify(nextChecked),
+    nextNotes,
     now,
     id
   );
 
   return getAnalysisById(id);
+}
+
+export function listAllFullAnalyses(): ComplianceAnalysis[] {
+  const rows = db
+    .prepare('SELECT id FROM analyses ORDER BY created_at DESC LIMIT 100')
+    .all<{ id: string }>();
+  return rows
+    .map((r) => getAnalysisById(r.id))
+    .filter((a): a is ComplianceAnalysis => Boolean(a));
 }
 
 export function deleteAnalysis(id: string): boolean {

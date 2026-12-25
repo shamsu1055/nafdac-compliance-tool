@@ -4,3 +4,10 @@ dist/
 .env.local
 pnpm-lock.yaml
 *.log
+*.db
+*.db-wal
+*.db-shm
+*.pptx
+*.mp4
+voice_samples/
+skills.txt
