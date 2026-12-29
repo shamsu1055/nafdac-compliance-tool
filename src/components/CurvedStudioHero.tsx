@@ -332,6 +332,9 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
     typeof window !== 'undefined' ? window.innerWidth <= 820 : false
   );
   const [isDraggingUI, setIsDraggingUI] = useState(false);
+  const [isTabHidden, setIsTabHidden] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false
+  );
 
   const carouselViewportRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -610,7 +613,13 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
       }
     };
 
+    let isHidden = document.visibilityState === 'hidden';
+
     const tick = () => {
+      if (isHidden) {
+        rafId = 0;
+        return;
+      }
       const nowMs = getClockMs();
       const dt = Math.min(Math.max((nowMs - lastClockMs) / 1000, 0), 0.05);
       lastClockMs = nowMs;
@@ -635,18 +644,38 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
       rafId = window.requestAnimationFrame(tick);
     };
 
+    const onVisibilityChange = () => {
+      isHidden = document.visibilityState === 'hidden';
+      setIsTabHidden(isHidden);
+      if (isHidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        lastClockMs = getClockMs();
+        if (!rafId) {
+          rafId = window.requestAnimationFrame(tick);
+        }
+      }
+    };
+
     const onMotionChange = (e: MediaQueryListEvent) => {
       reducedMotion = e.matches;
     };
 
     reducedMotionQuery.addEventListener('change', onMotionChange);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     layoutCards();
-    rafId = window.requestAnimationFrame(tick);
+    if (!isHidden) {
+      rafId = window.requestAnimationFrame(tick);
+    }
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
       clockAnim?.cancel();
       reducedMotionQuery.removeEventListener('change', onMotionChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [isMobile]);
 
@@ -732,6 +761,7 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
           src={card.image}
           alt={`${card.category} unbranded studio packaging`}
           draggable={false}
+          decoding="async"
           referrerPolicy="no-referrer"
           className={`w-full h-full object-cover pointer-events-none select-none ${
             card.motionVariant === 'a' ? 'studio-motion-a' : 'studio-motion-b'
@@ -739,6 +769,7 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
           style={{
             objectPosition: card.objectPosition,
             animationDelay: card.motionDelay,
+            animationPlayState: isTabHidden || isExiting ? 'paused' : 'running',
           }}
         />
 
@@ -765,7 +796,7 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
   if (isMobile) {
     return (
       <section
-        aria-label="NAFDAC Cosmetics Compliance Vetting Studio"
+        aria-label="NAFDAC CHP AI Vetting Assistant"
         className={`relative w-full min-h-[100dvh] bg-[var(--surface-page)] text-[var(--ink-primary)] flex flex-col justify-between overflow-hidden no-print ${morphClass}`}
       >
         {/* Mobile Top Bar */}
@@ -788,7 +819,7 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
               </div>
             )}
             <span className="font-gazette text-[1.0625rem] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] whitespace-nowrap truncate">
-              NAFDAC <span className="text-[var(--accent-ink)] font-normal">· CHP Vetter</span>
+              NAFDAC <span className="text-[var(--accent-ink)] font-normal">· CHP AI Vetting</span>
             </span>
           </div>
 
@@ -797,7 +828,7 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
               type="button"
               onClick={firebaseUser ? onOpenCloudSync : onSignInGoogle}
               disabled={!firebaseUser && (!authReady || isSigningIn)}
-              aria-label={firebaseUser ? 'Manage Firebase Cloud Sync' : 'Sign in with Google'}
+              aria-label={firebaseUser ? 'Manage Google Cloud Sync' : 'Sign in with Google'}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] text-[var(--accent-ink)] overflow-hidden"
             >
               {firebaseUser?.photoURL ? (
@@ -849,10 +880,10 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
             style={{ fontSize: 'clamp(2.4rem, 9.4vw, 3.45rem)' }}
           >
             <span ref={line1Ref} className="block">
-              Vet Cosmetic Labels
+              CHP AI Vetting
             </span>
             <span ref={line2Ref} className="block tracking-[-0.022em]">
-              with Statutory Precision
+              Assistant
             </span>
           </h1>
 
@@ -912,7 +943,7 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
   // Top bar and curved carousel span 100vw edge-to-edge while copy, notes & CTA stay crisply proportioned.
   return (
     <section
-      aria-label="NAFDAC Cosmetics Compliance Vetting Studio"
+      aria-label="NAFDAC CHP AI Vetting Assistant"
       className={`relative w-full h-[100dvh] min-h-[640px] bg-[var(--surface-page)] text-[var(--ink-primary)] overflow-hidden no-print ${morphClass}`}
       style={
         {
@@ -968,7 +999,7 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
               style={{ fontSize: 'calc(20 * var(--u))' }}
             >
               NAFDAC{' '}
-              <span className="text-[var(--accent-ink)] font-normal">· CHP Vetter</span>
+              <span className="text-[var(--accent-ink)] font-normal">· CHP AI Vetting</span>
             </span>
           </button>
         </div>
@@ -1056,7 +1087,7 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
               type="button"
               disabled={!authReady || isSigningIn}
               onClick={onSignInGoogle}
-              title="Sign in with Google for Firebase Cloud Sync"
+              title="Sign in with Google for Google Cloud Sync"
               className="inline-flex items-center justify-center rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 text-[var(--ink-primary)] hover:text-[var(--accent-ink)] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               style={{
                 height: 'calc(40 * var(--u))',
@@ -1189,14 +1220,14 @@ export const CurvedStudioHero: React.FC<CurvedStudioHeroProps> = ({
             }}
           >
             <span ref={line1Ref} className="block">
-              Vet Cosmetic Labels
+              CHP AI Vetting
             </span>
             <span
               ref={line2Ref}
               className="block"
               style={{ letterSpacing: '-0.022em' }}
             >
-              with Statutory Precision
+              Assistant
             </span>
           </h1>
         </div>

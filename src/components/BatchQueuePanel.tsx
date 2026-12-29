@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { ComplianceAnalysis, UsageSnapshot } from '../../shared/types.ts';
 import { optimizeLabelFile } from '../utils/imageCompress.ts';
+import { renderPdfFileToImages } from '../utils/pdfRender.ts';
 
 export interface BatchQueueItem {
   id: string;
@@ -74,8 +75,16 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
         return;
       }
     }
-    const optimized = await Promise.all(picked.map((f) => optimizeLabelFile(f)));
-    onAddFiles(optimized);
+    const processed: File[] = [];
+    for (const f of picked) {
+      if (f.type === 'application/pdf') {
+        const rendered = await renderPdfFileToImages(f, 1);
+        processed.push(...rendered);
+      } else {
+        processed.push(await optimizeLabelFile(f));
+      }
+    }
+    onAddFiles(processed);
   };
 
   const completedItems = items.filter((i) => i.status === 'done' && i.analysis);

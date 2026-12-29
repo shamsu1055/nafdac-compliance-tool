@@ -104,6 +104,52 @@ export const resubmissionArtworks = pgTable('resubmission_artworks', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const resubmissionArtworkItems = pgTable(
+  'resubmission_artwork_items',
+  {
+    id: serial('id').primaryKey(),
+    analysisId: text('analysis_id')
+      .references(() => analyses.id, { onDelete: 'cascade' })
+      .notNull(),
+    panelIndex: integer('panel_index').notNull(),
+    fileName: text('file_name').notNull().default(''),
+    mimeType: text('mime_type').notNull(),
+    data: bytea('data').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('resubmission_artwork_items_analysis_panel_idx').on(
+      table.analysisId,
+      table.panelIndex
+    ),
+  ]
+);
+
+export const apiUsageLog = pgTable(
+  'api_usage_log',
+  {
+    id: serial('id').primaryKey(),
+    model: text('model').notNull(),
+    endpoint: text('endpoint').notNull(),
+    pacificDate: text('pacific_date').notNull(),
+    promptTokens: integer('prompt_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    totalTokens: integer('total_tokens').notNull().default(0),
+    status: text('status').notNull().default('ok'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('api_usage_date_model_idx').on(table.pacificDate, table.model),
+    index('api_usage_created_idx').on(table.createdAt),
+  ]
+);
+
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   analyses: many(analyses),
 }));
@@ -118,6 +164,7 @@ export const analysesRelations = relations(analyses, ({ one, many }) => ({
     fields: [analyses.id],
     references: [resubmissionArtworks.analysisId],
   }),
+  resubmissionArtworkItems: many(resubmissionArtworkItems),
 }));
 
 export const analysisArtworksRelations = relations(analysisArtworks, ({ one }) => ({
@@ -133,3 +180,13 @@ export const resubmissionArtworksRelations = relations(resubmissionArtworks, ({ 
     references: [analyses.id],
   }),
 }));
+
+export const resubmissionArtworkItemsRelations = relations(
+  resubmissionArtworkItems,
+  ({ one }) => ({
+    analysis: one(analyses, {
+      fields: [resubmissionArtworkItems.analysisId],
+      references: [analyses.id],
+    }),
+  })
+);

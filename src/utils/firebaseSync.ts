@@ -50,7 +50,6 @@ const MAX_ARTWORK_COUNT = 10;
 const VALID_CATEGORIES: ReadonlySet<ProductCategory> = new Set([
   'Cosmetics',
   'Household Products',
-  'Food & Beverages',
 ]);
 const VALID_STATUSES: ReadonlySet<ComplianceStatus> = new Set(['Compliant', 'Non-Compliant']);
 const VALID_SEVERITIES: ReadonlySet<IssueSeverity> = new Set(['Critical', 'Major', 'Minor']);

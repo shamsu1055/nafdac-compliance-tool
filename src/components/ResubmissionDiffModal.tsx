@@ -1,23 +1,39 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Columns2,
   FileDiff,
   Loader2,
+  MoveHorizontal,
+  SlidersHorizontal,
   Upload,
   X,
   XCircle,
 } from 'lucide-react';
 import type { ComplianceAnalysis } from '../../shared/types.ts';
 import { optionalAuthFetch } from '../firebase.ts';
-import { useAuthenticatedAssetUrl } from '../utils/artworkBlob.ts';
+import { useAuthenticatedArtworkPanels } from '../utils/artworkBlob.ts';
 import { optimizeLabelFile } from '../utils/imageCompress.ts';
+import {
+  extractClipboardMediaFiles,
+  renderPdfFileToImages,
+  usePdfPreviewImage,
+} from '../utils/pdfRender.ts';
+
+export interface DiffOriginalPanel {
+  src: string;
+  mimeType: string;
+  label: string;
+}
 
 interface ResubmissionDiffModalProps {
   analysis: ComplianceAnalysis;
   originalArtworkUrl: string | null;
+  originalPanels?: DiffOriginalPanel[];
+  authKey?: string | null;
   onUpdatedAnalysis: (updated: ComplianceAnalysis) => void;
   onSelectRegulation: (section: string) => void;
   onClose: () => void;
@@ -27,50 +43,110 @@ const MAX_FILES = 4;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']);
 
+type CompareMode = 'side-by-side' | 'wipe';
+
 export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
   analysis,
   originalArtworkUrl,
+  originalPanels = [],
+  authKey,
   onUpdatedAnalysis,
   onSelectRegulation,
   onClose,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const wipeStageRef = useRef<HTMLDivElement | null>(null);
+
   const [revisedFiles, setRevisedFiles] = useState<File[]>([]);
-  const [revisedPreviewUrl, setRevisedPreviewUrl] = useState<string | null>(null);
+  const [revisedPreviewUrls, setRevisedPreviewUrls] = useState<string[]>([]);
   const [isChecking, setIsChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [compareMode, setCompareMode] = useState<CompareMode>('side-by-side');
+  const [activeOrigIndex, setActiveOrigIndex] = useState(0);
+  const [activeRevIndex, setActiveRevIndex] = useState(0);
+  const [wipePercent, setWipePercent] = useState(50);
+  const [isDraggingWipe, setIsDraggingWipe] = useState(false);
+
   const latest = analysis.latest_resubmission || null;
-  const storedRevisedUrl = latest?.has_revised_artwork
-    ? `/api/analyses/${encodeURIComponent(analysis.id)}/resubmission-artwork?t=${encodeURIComponent(latest.checked_at)}`
-    : null;
-  const { resolvedUrl: resolvedStoredRevisedUrl } = useAuthenticatedAssetUrl(storedRevisedUrl);
-  const displayedRevisedUrl = revisedPreviewUrl || resolvedStoredRevisedUrl;
 
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isChecking) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [isChecking, onClose]);
-
-  useEffect(() => {
-    if (revisedFiles.length === 0) {
-      setRevisedPreviewUrl(null);
-      return;
+  // Build normalized list of original panels
+  const normalizedOriginalPanels = useMemo<DiffOriginalPanel[]>(() => {
+    if (originalPanels.length > 0) return originalPanels;
+    if (originalArtworkUrl) {
+      return [
+        {
+          src: originalArtworkUrl,
+          mimeType: analysis.file_mime || 'image/png',
+          label: 'Panel 1',
+        },
+      ];
     }
-    const url = URL.createObjectURL(revisedFiles[0]);
-    setRevisedPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [revisedFiles]);
+    return [];
+  }, [originalPanels, originalArtworkUrl, analysis.file_mime]);
 
-  const handlePickFiles = async (list: FileList | null) => {
+  // Build stored revised panel URLs (supports 1..4 stored panels)
+  const rawStoredRevisedPanels = useMemo(() => {
+    if (!latest?.has_revised_artwork) return [];
+    const count = Math.max(1, Math.min(4, latest.revised_artwork_count || 1));
+    const mimes = latest.revised_artwork_mimes || [];
+    const bust = encodeURIComponent(latest.checked_at);
+    return Array.from({ length: count }, (_, idx) => ({
+      src:
+        idx === 0
+          ? `/api/analyses/${encodeURIComponent(analysis.id)}/resubmission-artwork?t=${bust}`
+          : `/api/analyses/${encodeURIComponent(analysis.id)}/resubmission-artworks/${idx}?t=${bust}`,
+      mimeType: mimes[idx] || 'image/jpeg',
+      label: idx === 0 ? 'Revised 1' : `Revised ${idx + 1}`,
+    }));
+  }, [analysis.id, latest]);
+
+  const resolvedStoredRevisedPanels = useAuthenticatedArtworkPanels(rawStoredRevisedPanels, authKey);
+
+  // Active revised panels: newly staged local files take precedence over stored panels
+  const activeRevisedPanels = useMemo(() => {
+    if (revisedFiles.length > 0 && revisedPreviewUrls.length > 0) {
+      return revisedFiles.map((f, idx) => ({
+        src: revisedPreviewUrls[idx] || null,
+        mimeType: f.type || 'image/jpeg',
+        label: revisedFiles.length === 1 ? 'Revised artwork' : `Revised ${idx + 1}`,
+      }));
+    }
+    return resolvedStoredRevisedPanels.map((p) => ({
+      src: p.resolvedSrc,
+      mimeType: p.mimeType,
+      label: p.label,
+    }));
+  }, [revisedFiles, revisedPreviewUrls, resolvedStoredRevisedPanels]);
+
+  useEffect(() => {
+    if (activeOrigIndex >= normalizedOriginalPanels.length && normalizedOriginalPanels.length > 0) {
+      setActiveOrigIndex(0);
+    }
+  }, [activeOrigIndex, normalizedOriginalPanels.length]);
+
+  useEffect(() => {
+    if (activeRevIndex >= activeRevisedPanels.length && activeRevisedPanels.length > 0) {
+      setActiveRevIndex(0);
+    }
+  }, [activeRevIndex, activeRevisedPanels.length]);
+
+  const currentOrig = normalizedOriginalPanels[activeOrigIndex] || normalizedOriginalPanels[0] || null;
+  const currentRev = activeRevisedPanels[activeRevIndex] || activeRevisedPanels[0] || null;
+
+  const { resolvedImageUrl: displayedOriginalUrl } = usePdfPreviewImage(
+    currentOrig?.src || null,
+    currentOrig?.mimeType || analysis.file_mime || 'image/png'
+  );
+  const { resolvedImageUrl: displayedRevisedUrl } = usePdfPreviewImage(
+    currentRev?.src || null,
+    currentRev?.mimeType || 'image/jpeg'
+  );
+
+  const canUseWipe = Boolean(displayedOriginalUrl && displayedRevisedUrl);
+  const effectiveMode: CompareMode = compareMode === 'wipe' && canUseWipe ? 'wipe' : 'side-by-side';
+
+  const handlePickFiles = async (list: FileList | File[] | null) => {
     setError(null);
     if (!list || list.length === 0) return;
     const picked = Array.from(list).slice(0, MAX_FILES);
@@ -84,8 +160,67 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
         return;
       }
     }
-    const optimized = await Promise.all(picked.map((f) => optimizeLabelFile(f)));
-    setRevisedFiles(optimized);
+    let slots = MAX_FILES;
+    const processed: File[] = [];
+    for (const f of picked) {
+      if (slots <= 0) break;
+      if (f.type === 'application/pdf') {
+        const pages = await renderPdfFileToImages(f, slots);
+        for (const p of pages) {
+          if (slots <= 0) break;
+          processed.push(p);
+          slots--;
+        }
+      } else {
+        processed.push(await optimizeLabelFile(f));
+        slots--;
+      }
+    }
+    setRevisedFiles(processed);
+    setActiveRevIndex(0);
+  };
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isChecking) onClose();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (isChecking) return;
+      const pasted = extractClipboardMediaFiles(e);
+      if (pasted.length === 0) return;
+      e.preventDefault();
+      void handlePickFiles(pasted);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [isChecking, onClose]);
+
+  useEffect(() => {
+    if (revisedFiles.length === 0) {
+      setRevisedPreviewUrls([]);
+      return;
+    }
+    const urls = revisedFiles.map((f) => URL.createObjectURL(f));
+    setRevisedPreviewUrls(urls);
+    return () => {
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [revisedFiles]);
+
+  const updateWipeFromClientX = (clientX: number) => {
+    const el = wipeStageRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const pct = ((clientX - rect.left) / rect.width) * 100;
+    setWipePercent(Math.max(4, Math.min(96, Math.round(pct * 10) / 10)));
   };
 
   const handleVerify = async () => {
@@ -108,12 +243,15 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
       }
       onUpdatedAnalysis(data as ComplianceAnalysis);
       setRevisedFiles([]);
+      setActiveRevIndex(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Re-submission check failed.');
     } finally {
       setIsChecking(false);
     }
   };
+
+  const maxPanelCount = Math.max(normalizedOriginalPanels.length, activeRevisedPanels.length);
 
   const modal = (
     <div
@@ -137,7 +275,7 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
             </span>
             <div className="min-w-0">
               <h2 className="font-display-tight font-bold text-[var(--ink-primary)] truncate">
-                Side-by-side re-submission diff
+                Re-submission artwork diff
               </h2>
               <p className="type-sm text-[var(--ink-muted)] truncate">
                 {analysis.product_name} · Comparing against {analysis.issues.length} original{' '}
@@ -146,16 +284,69 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={isChecking}
-            onClick={onClose}
-            aria-label="Close re-submission diff"
-            className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] disabled:opacity-40 transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {/* View Mode Toggle: Side-by-Side vs. Wipe Slider */}
+            {canUseWipe && (
+              <div
+                className="inline-flex items-center rounded-full p-0.5 bg-[var(--surface-sheet)] border border-[var(--border-subtle)]"
+                role="tablist"
+                aria-label="Comparison view mode"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveMode === 'side-by-side'}
+                  onClick={() => setCompareMode('side-by-side')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                    effectiveMode === 'side-by-side'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Columns2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Side-by-side</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveMode === 'wipe'}
+                  onClick={() => setCompareMode('wipe')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                    effectiveMode === 'wipe'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Wipe slider</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={isChecking}
+              onClick={onClose}
+              aria-label="Close re-submission diff"
+              className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] disabled:opacity-40 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
+
+        {/* Hidden file input (accessible in both side-by-side and wipe modes) */}
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept=".png,.jpg,.jpeg,.webp,.pdf"
+          onChange={(e) => {
+            void handlePickFiles(e.target.files);
+            if (inputRef.current) inputRef.current.value = '';
+          }}
+          className="hidden"
+        />
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -165,39 +356,55 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
             </div>
           )}
 
-          {/* Side-by-Side Before vs. After Visual Stage */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Before */}
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-page)] p-4 flex flex-col">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <span className="type-sm font-semibold text-[var(--ink-secondary)]">
-                  Original artwork (Before)
+          {/* Synchronized Multi-Panel Selector Strip (when either Before or After has 2+ panels) */}
+          {maxPanelCount > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[var(--surface-page)] border border-[var(--border-subtle)]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[12px] font-semibold text-[var(--ink-muted)] mr-1">
+                  Panel view:
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--status-err-bg)] text-[var(--status-err-ink)] text-[12px] font-semibold">
-                  {analysis.issues.length} findings
-                </span>
+                {Array.from({ length: maxPanelCount }, (_, idx) => {
+                  const label =
+                    normalizedOriginalPanels[idx]?.label ||
+                    activeRevisedPanels[idx]?.label ||
+                    `Panel ${idx + 1}`;
+                  const isActive = activeOrigIndex === idx || activeRevIndex === idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        if (idx < normalizedOriginalPanels.length) setActiveOrigIndex(idx);
+                        if (idx < activeRevisedPanels.length) setActiveRevIndex(idx);
+                      }}
+                      className={`px-3 py-1 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45 text-[var(--accent-ink)]'
+                          : 'bg-[var(--surface-sheet)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
-              <div className="flex-1 min-h-[210px] rounded-lg bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] flex items-center justify-center p-3">
-                {originalArtworkUrl && analysis.file_mime !== 'application/pdf' ? (
-                  <img
-                    src={originalArtworkUrl}
-                    alt="Original submitted label"
-                    className="max-h-60 object-contain rounded-md"
-                  />
-                ) : (
-                  <p className="type-sm text-[var(--ink-muted)] text-center px-4">
-                    {analysis.file_name || 'Original label proof'}
-                  </p>
-                )}
-              </div>
-            </div>
 
-            {/* After */}
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-page)] p-4 flex flex-col">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <span className="type-sm font-semibold text-[var(--ink-secondary)]">
-                  Revised artwork (After)
-                </span>
+              <span className="text-[12px] text-[var(--ink-muted)] tabular-nums">
+                {normalizedOriginalPanels.length} original · {activeRevisedPanels.length} revised
+              </span>
+            </div>
+          )}
+
+          {/* Visual Comparison Stage: Interactive Wipe Slider OR Side-by-Side */}
+          {effectiveMode === 'wipe' && displayedOriginalUrl && displayedRevisedUrl ? (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-page)] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--ink-secondary)]">
+                  <span>Drag handle to compare Before &amp; After</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-muted)] text-[11px] tabular-nums">
+                    {Math.round(wipePercent)}% split
+                  </span>
+                </div>
                 <button
                   type="button"
                   disabled={isChecking}
@@ -205,60 +412,213 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-sheet)] hover:bg-[var(--surface-subtle)] text-[var(--accent-ink)] text-[12px] font-semibold transition-colors cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{displayedRevisedUrl ? 'Choose new file' : 'Upload revised'}</span>
+                  <span>Replace revised</span>
                 </button>
               </div>
 
-              <input
-                ref={inputRef}
-                type="file"
-                multiple
-                accept=".png,.jpg,.jpeg,.webp,.pdf"
-                onChange={(e) => {
-                  void handlePickFiles(e.target.files);
-                  if (inputRef.current) inputRef.current.value = '';
+              <div
+                ref={wipeStageRef}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setIsDraggingWipe(true);
+                  updateWipeFromClientX(e.clientX);
                 }}
-                className="hidden"
-              />
+                onPointerMove={(e) => {
+                  if (!isDraggingWipe) return;
+                  updateWipeFromClientX(e.clientX);
+                }}
+                onPointerUp={(e) => {
+                  if (isDraggingWipe) {
+                    setIsDraggingWipe(false);
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }}
+                onPointerCancel={() => setIsDraggingWipe(false)}
+                className="relative h-[340px] sm:h-[400px] w-full rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] overflow-hidden select-none touch-none cursor-ew-resize"
+              >
+                {/* AFTER layer (full underneath, visible on the right of the divider) */}
+                <img
+                  src={displayedRevisedUrl}
+                  alt="Revised label artwork (After)"
+                  draggable={false}
+                  className="absolute inset-0 w-full h-full object-contain p-3 pointer-events-none"
+                />
 
-              {displayedRevisedUrl ? (
-                <div className="flex-1 min-h-[210px] rounded-lg bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] flex flex-col items-center justify-center p-3">
+                {/* BEFORE layer (clipped to left portion 0..wipePercent%) */}
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ clipPath: `inset(0 ${100 - wipePercent}% 0 0)` }}
+                >
                   <img
-                    src={displayedRevisedUrl}
-                    alt="Revised label artwork"
-                    className="max-h-60 object-contain rounded-md"
+                    src={displayedOriginalUrl}
+                    alt="Original label artwork (Before)"
+                    draggable={false}
+                    className="w-full h-full object-contain p-3"
                   />
-                  {revisedFiles.length > 1 && (
-                    <p className="mt-2 text-[12px] font-medium text-[var(--accent-ink)]">
-                      +{revisedFiles.length - 1} additional revised panel(s) staged
+                </div>
+
+                {/* Corner Labels */}
+                <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#0B1612]/80 text-white text-[11px] font-semibold tracking-wide pointer-events-none">
+                  BEFORE · {currentOrig?.label || 'Original'}
+                </span>
+                <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#08482D]/90 text-[#F5F8EF] text-[11px] font-semibold tracking-wide pointer-events-none">
+                  AFTER · {currentRev?.label || 'Revised'}
+                </span>
+
+                {/* Vertical Wipe Divider & Draggable Handle */}
+                <div
+                  className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_12px_rgba(0,0,0,0.55)] pointer-events-none"
+                  style={{ left: `${wipePercent}%` }}
+                >
+                  <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-[#08482D] text-white border-2 border-white shadow-lg flex items-center justify-center">
+                    <MoveHorizontal className="w-4 h-4" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Accessible keyboard/fine-tune slider */}
+              <div className="flex items-center gap-3 px-1">
+                <span className="text-[11.5px] font-semibold text-[var(--ink-muted)] shrink-0">
+                  Original
+                </span>
+                <input
+                  type="range"
+                  min={4}
+                  max={96}
+                  step={1}
+                  value={Math.round(wipePercent)}
+                  onChange={(e) => setWipePercent(Number(e.target.value))}
+                  aria-label="Before and After wipe position"
+                  className="flex-1 accent-[var(--accent-primary)] cursor-pointer"
+                />
+                <span className="text-[11.5px] font-semibold text-[var(--accent-ink)] shrink-0">
+                  Revised
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* Before */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-page)] p-4 flex flex-col">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="type-sm font-semibold text-[var(--ink-secondary)]">
+                    Original artwork (Before)
+                    {normalizedOriginalPanels.length > 1 && currentOrig
+                      ? ` · ${currentOrig.label}`
+                      : ''}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--status-err-bg)] text-[var(--status-err-ink)] text-[12px] font-semibold">
+                    {analysis.issues.length} findings
+                  </span>
+                </div>
+                <div className="flex-1 min-h-[220px] rounded-lg bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] flex items-center justify-center p-3">
+                  {displayedOriginalUrl ? (
+                    <img
+                      src={displayedOriginalUrl}
+                      alt="Original submitted label"
+                      className="max-h-64 object-contain rounded-md"
+                    />
+                  ) : (
+                    <p className="type-sm text-[var(--ink-muted)] text-center px-4">
+                      {analysis.file_name || 'Original label proof'}
                     </p>
                   )}
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => inputRef.current?.click()}
-                  className="flex-1 min-h-[210px] rounded-lg border-[1.75px] border-dashed border-[var(--accent-primary)]/45 bg-[var(--surface-sheet)] hover:bg-[var(--accent-tint)]/35 flex flex-col items-center justify-center p-5 text-center transition-colors cursor-pointer"
-                >
-                  <Upload className="w-6 h-6 text-[var(--accent-ink)] mb-2" />
-                  <p className="type-body font-semibold text-[var(--ink-primary)]">
-                    Drop or select revised label artwork
-                  </p>
-                  <p className="type-sm text-[var(--ink-muted)] mt-1">
-                    Up to 4 panels (PNG, JPG, WEBP, or PDF)
-                  </p>
-                </button>
-              )}
+                {normalizedOriginalPanels.length > 1 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {normalizedOriginalPanels.map((p, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setActiveOrigIndex(idx)}
+                        className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                          idx === activeOrigIndex
+                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45 text-[var(--accent-ink)]'
+                            : 'bg-[var(--surface-sheet)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* After */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-page)] p-4 flex flex-col">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="type-sm font-semibold text-[var(--ink-secondary)]">
+                    Revised artwork (After)
+                    {activeRevisedPanels.length > 1 && currentRev ? ` · ${currentRev.label}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isChecking}
+                    onClick={() => inputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-sheet)] hover:bg-[var(--surface-subtle)] text-[var(--accent-ink)] text-[12px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{displayedRevisedUrl ? 'Choose new files' : 'Upload revised'}</span>
+                  </button>
+                </div>
+
+                {displayedRevisedUrl ? (
+                  <div className="flex-1 min-h-[220px] rounded-lg bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] flex flex-col items-center justify-center p-3">
+                    <img
+                      src={displayedRevisedUrl}
+                      alt="Revised label artwork"
+                      className="max-h-64 object-contain rounded-md"
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => inputRef.current?.click()}
+                    className="flex-1 min-h-[220px] rounded-lg border-[1.75px] border-dashed border-[var(--accent-primary)]/45 bg-[var(--surface-sheet)] hover:bg-[var(--accent-tint)]/35 flex flex-col items-center justify-center p-5 text-center transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-6 h-6 text-[var(--accent-ink)] mb-2" />
+                    <p className="type-body font-semibold text-[var(--ink-primary)]">
+                      Drop, select, or Ctrl+V paste revised artwork
+                    </p>
+                    <p className="type-sm text-[var(--ink-muted)] mt-1">
+                      Up to 4 panels (PNG, JPG, WEBP, or PDF)
+                    </p>
+                  </button>
+                )}
+
+                {activeRevisedPanels.length > 1 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {activeRevisedPanels.map((p, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setActiveRevIndex(idx)}
+                        className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                          idx === activeRevIndex
+                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45 text-[var(--accent-ink)]'
+                            : 'bg-[var(--surface-sheet)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Action bar to run diff */}
           {revisedFiles.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[var(--accent-tint)]/55 border border-[var(--accent-primary)]/30">
               <p className="type-sm font-medium text-[var(--ink-primary)]">
                 Ready to compare <strong>{revisedFiles[0].name}</strong>
-                {revisedFiles.length > 1 ? ` (+${revisedFiles.length - 1} more)` : ''} against all{' '}
-                {analysis.issues.length} original findings.
+                {revisedFiles.length > 1 ? ` (+${revisedFiles.length - 1} more panels)` : ''}{' '}
+                against all {analysis.issues.length} original findings.
               </p>
               <button
                 type="button"
@@ -366,7 +726,9 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
                         key={idx}
                         className="p-4 rounded-xl bg-[var(--status-err-bg)]/60 border border-[var(--status-err-border)] flex flex-wrap items-start justify-between gap-3"
                       >
-                        <p className="type-body text-[var(--ink-primary)] flex-1">{ni.description}</p>
+                        <p className="type-body text-[var(--ink-primary)] flex-1">
+                          {ni.description}
+                        </p>
                         <button
                           type="button"
                           onClick={() => onSelectRegulation(ni.regulation_cited)}

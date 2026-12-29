@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   Clock,
@@ -11,15 +13,35 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { AnalysisSummary, ComplianceAnalysis, UsageSnapshot } from '../../shared/types.ts';
+import type {
+  AnalysisSummary,
+  ComplianceAnalysis,
+  ProductCategory,
+  UsageSnapshot,
+} from '../../shared/types.ts';
 import { optimizeLabelFile } from '../utils/imageCompress.ts';
+import { extractClipboardMediaFiles, renderPdfFileToImages } from '../utils/pdfRender.ts';
 import { BatchQueuePanel, type BatchQueueItem } from './BatchQueuePanel.tsx';
 import { RegulationLinkedText } from './RegulationLinkedText.tsx';
 import { UsageRateCard } from './UsageRateCard.tsx';
 
+export const PANEL_ROLE_OPTIONS = [
+  'Front / PDP',
+  'Back / Info',
+  'Side panel',
+  'Outer carton',
+  'Leaflet / Insert',
+] as const;
+
+export function defaultRoleForIndex(idx: number): string {
+  return PANEL_ROLE_OPTIONS[idx] || `Panel ${idx + 1}`;
+}
+
 interface InspectorViewProps {
   selectedFiles: File[];
   previewUrls: string[];
+  panelRoles: string[];
+  productCategory: ProductCategory;
   isAnalyzing: boolean;
   errorMessage: string | null;
   recentAnalyses: AnalysisSummary[];
@@ -28,7 +50,9 @@ interface InspectorViewProps {
   batchItems: BatchQueueItem[];
   isBatchRunning: boolean;
   batchPaceNotice: string | null;
-  onSelectFiles: (files: File[]) => void;
+  onSelectFiles: (files: File[], roles?: string[]) => void;
+  onChangePanelRoles: (roles: string[]) => void;
+  onChangeCategory: (category: ProductCategory) => void;
   onSubmitAnalysis: () => void;
   onCancelAnalysis: () => void;
   onOpenAnalysis: (id: string) => void;
@@ -43,18 +67,29 @@ interface InspectorViewProps {
   onStartBatch: () => void;
   onStopBatch: () => void;
   onOpenBatchReport: (analysis: ComplianceAnalysis) => void;
+  onNotify?: (message: string) => void;
 }
 
 const MAX_FILES = 4;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']);
 
-const ANALYSIS_STEPS = [
-  'Reading product artwork and extracting text declarations',
-  'Cross-referencing brand origin against manufacturer location',
-  'Screening ingredients, claims, and spelling accuracy',
-  'Mapping findings to Cosmetics Products Labelling Regulations, 2021',
-];
+function getAnalysisSteps(category: ProductCategory): string[] {
+  if (category === 'Household Products') {
+    return [
+      'Reading packaging panels and extracting text declarations',
+      'Cross-referencing brand origin against manufacturer location',
+      'Auditing hazard symbols, child-safety cautions, and first-aid warnings',
+      'Mapping findings to NAFDAC Household & Chemical Labelling Protocol',
+    ];
+  }
+  return [
+    'Reading product artwork and extracting text declarations',
+    'Cross-referencing brand origin against manufacturer location',
+    'Screening INCI ingredients, prohibited substances, and claims',
+    'Mapping findings to Cosmetics Products Labelling Regulations, 2021',
+  ];
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -72,6 +107,8 @@ function formatElapsed(seconds: number): string {
 export const InspectorView: React.FC<InspectorViewProps> = ({
   selectedFiles,
   previewUrls,
+  panelRoles,
+  productCategory,
   isAnalyzing,
   errorMessage,
   recentAnalyses,
@@ -81,6 +118,8 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   isBatchRunning,
   batchPaceNotice,
   onSelectFiles,
+  onChangePanelRoles,
+  onChangeCategory,
   onSubmitAnalysis,
   onCancelAnalysis,
   onOpenAnalysis,
@@ -95,72 +134,150 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
   onStartBatch,
   onStopBatch,
   onOpenBatchReport,
+  onNotify,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadMode, setUploadMode] = useState<'single' | 'batch'>(() =>
     batchItems.length > 0 || isBatchRunning ? 'batch' : 'single'
   );
   const [isDragging, setIsDragging] = useState(false);
-  const [isOptimizing, setIsOptimizing] = useState(false);
+  const [processingLabel, setProcessingLabel] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [activeStepIndex, setActiveStepIndex] = useState(0);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
 
   const selectedFile = selectedFiles[0] || null;
   const previewUrl = previewUrls[0] || null;
+  const isOptimizing = Boolean(processingLabel);
+  const analysisSteps = getAnalysisSteps(productCategory);
 
   useEffect(() => {
     if (!isAnalyzing) {
-      setActiveStepIndex(0);
-      setElapsedSeconds(0);
+      setElapsedMs(0);
       return;
     }
-    const stepTimer = window.setInterval(() => {
-      setActiveStepIndex((prev) => (prev < ANALYSIS_STEPS.length - 1 ? prev + 1 : prev));
-    }, 1800);
-    const clockTimer = window.setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1000);
+    const startedAt = Date.now();
+    const tickTimer = window.setInterval(() => {
+      setElapsedMs(Date.now() - startedAt);
+    }, 200);
     return () => {
-      window.clearInterval(stepTimer);
-      window.clearInterval(clockTimer);
+      window.clearInterval(tickTimer);
     };
   }, [isAnalyzing]);
 
-  const validateAndAdd = async (incomingList: FileList | File[] | null, replaceAll = false) => {
-    setLocalError(null);
-    onClearError();
-    if (!incomingList || incomingList.length === 0) return;
+  const elapsedSeconds = Math.floor(elapsedMs / 1000);
+  // Smooth asymptotic progress curve (4% -> 94%) that never stalls awkwardly on long scans
+  const progressPct = isAnalyzing
+    ? Math.min(94, Math.max(4, Math.round(94 * (1 - Math.exp(-elapsedMs / 8500)))))
+    : 0;
+  const activeStepIndex =
+    progressPct < 24 ? 0 : progressPct < 52 ? 1 : progressPct < 76 ? 2 : 3;
 
-    const incoming = Array.from(incomingList);
-    const base = replaceAll ? [] : [...selectedFiles];
-    const remainingSlots = MAX_FILES - base.length;
-    if (remainingSlots <= 0) {
-      setLocalError(`Maximum of ${MAX_FILES} label panels per inspection reached.`);
-      return;
-    }
+  const validateAndAdd = useCallback(
+    async (incomingList: FileList | File[] | null, replaceAll = false) => {
+      setLocalError(null);
+      onClearError();
+      if (!incomingList || incomingList.length === 0) return;
 
-    const validToProcess: File[] = [];
-    for (const file of incoming.slice(0, remainingSlots)) {
-      if (!ACCEPTED_TYPES.has(file.type)) {
-        setLocalError('Unsupported format. Choose PNG, JPG, WEBP images, or a PDF document.');
+      const incoming = Array.from(incomingList);
+      const baseFiles = replaceAll ? [] : [...selectedFiles];
+      const baseRoles = replaceAll
+        ? []
+        : selectedFiles.map((_, idx) => panelRoles[idx] || defaultRoleForIndex(idx));
+      let remainingSlots = MAX_FILES - baseFiles.length;
+      if (remainingSlots <= 0) {
+        setLocalError(`Maximum of ${MAX_FILES} label panels per inspection reached.`);
         return;
       }
-      if (file.size > MAX_FILE_SIZE) {
-        setLocalError(`"${file.name}" exceeds the 10 MB limit. Upload a smaller image or PDF.`);
-        return;
-      }
-      validToProcess.push(file);
-    }
 
-    setIsOptimizing(true);
-    try {
-      const optimized = await Promise.all(validToProcess.map((f) => optimizeLabelFile(f)));
-      onSelectFiles([...base, ...optimized]);
-    } finally {
-      setIsOptimizing(false);
-    }
-  };
+      const validToProcess: File[] = [];
+      for (const file of incoming.slice(0, remainingSlots)) {
+        if (!ACCEPTED_TYPES.has(file.type)) {
+          setLocalError('Unsupported format. Choose PNG, JPG, WEBP images, or a PDF document.');
+          return;
+        }
+        if (file.size > MAX_FILE_SIZE) {
+          setLocalError(`"${file.name}" exceeds the 10 MB limit. Upload a smaller image or PDF.`);
+          return;
+        }
+        validToProcess.push(file);
+      }
+
+      const hasPdf = validToProcess.some((f) => f.type === 'application/pdf');
+      setProcessingLabel(
+        hasPdf
+          ? 'Rendering PDF pages for visual inspection & pinpoints...'
+          : 'Optimizing label artwork for crisp OCR...'
+      );
+      try {
+        const expanded: File[] = [];
+        for (const file of validToProcess) {
+          if (remainingSlots <= 0) break;
+          if (file.type === 'application/pdf') {
+            const renderedPages = await renderPdfFileToImages(file, remainingSlots);
+            for (const pageImg of renderedPages) {
+              if (remainingSlots <= 0) break;
+              expanded.push(pageImg);
+              remainingSlots--;
+            }
+          } else {
+            const opt = await optimizeLabelFile(file);
+            expanded.push(opt);
+            remainingSlots--;
+          }
+        }
+        const nextFiles = [...baseFiles, ...expanded];
+        const nextRoles = [
+          ...baseRoles,
+          ...expanded.map((_, i) => defaultRoleForIndex(baseRoles.length + i)),
+        ];
+        onSelectFiles(nextFiles, nextRoles);
+      } finally {
+        setProcessingLabel(null);
+      }
+    },
+    [onClearError, onSelectFiles, panelRoles, selectedFiles]
+  );
+
+  // Global Ctrl+V / Cmd+V clipboard paste support on the Inspector stage
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (isAnalyzing) return;
+      const pastedFiles = extractClipboardMediaFiles(e);
+      if (pastedFiles.length === 0) return;
+      e.preventDefault();
+
+      if (uploadMode === 'batch') {
+        if (isBatchRunning) return;
+        void (async () => {
+          const ready: File[] = [];
+          for (const f of pastedFiles) {
+            if (f.size > MAX_FILE_SIZE) continue;
+            if (f.type === 'application/pdf') {
+              const pages = await renderPdfFileToImages(f, 1);
+              ready.push(...pages);
+            } else {
+              ready.push(await optimizeLabelFile(f));
+            }
+          }
+          if (ready.length > 0) {
+            onAddBatchFiles(ready);
+            onNotify?.(
+              `Pasted ${ready.length} ${ready.length === 1 ? 'label' : 'labels'} into batch queue`
+            );
+          }
+        })();
+      } else {
+        void validateAndAdd(pastedFiles, false).then(() => {
+          onNotify?.(
+            `Pasted ${pastedFiles.length} ${pastedFiles.length === 1 ? 'panel' : 'panels'} from clipboard`
+          );
+        });
+      }
+    };
+
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [isAnalyzing, isBatchRunning, onAddBatchFiles, onNotify, uploadMode, validateAndAdd]);
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -173,15 +290,38 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
     e.stopPropagation();
     setLocalError(null);
     onClearError();
-    const next = selectedFiles.filter((_, i) => i !== idx);
-    onSelectFiles(next);
-    if (next.length === 0 && fileInputRef.current) {
+    const nextFiles = selectedFiles.filter((_, i) => i !== idx);
+    const nextRoles = selectedFiles
+      .map((_, i) => panelRoles[i] || defaultRoleForIndex(i))
+      .filter((_, i) => i !== idx);
+    onSelectFiles(nextFiles, nextRoles);
+    if (nextFiles.length === 0 && fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
+  const handleSwapPanels = (e: React.MouseEvent, fromIdx: number, toIdx: number) => {
+    e.stopPropagation();
+    if (toIdx < 0 || toIdx >= selectedFiles.length) return;
+    const nextFiles = [...selectedFiles];
+    const nextRoles = selectedFiles.map((_, i) => panelRoles[i] || defaultRoleForIndex(i));
+    [nextFiles[fromIdx], nextFiles[toIdx]] = [nextFiles[toIdx], nextFiles[fromIdx]];
+    [nextRoles[fromIdx], nextRoles[toIdx]] = [nextRoles[toIdx], nextRoles[fromIdx]];
+    onSelectFiles(nextFiles, nextRoles);
+  };
+
+  const handleRoleChange = (idx: number, nextRole: string) => {
+    const nextRoles = selectedFiles.map((_, i) => panelRoles[i] || defaultRoleForIndex(i));
+    nextRoles[idx] = nextRole;
+    onChangePanelRoles(nextRoles);
+  };
+
   const displayError = localError || errorMessage;
-  const progressPct = Math.round(((activeStepIndex + 1) / ANALYSIS_STEPS.length) * 100);
+  const isQuotaExhausted = Boolean(usage && usage.remaining_today <= 0);
+  const isQuotaLow = Boolean(usage && usage.remaining_today > 0 && usage.remaining_today <= 25);
+  const quotaResetLocal = usage?.reset_at_iso
+    ? new Date(usage.reset_at_iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null;
 
   return (
     <div className="space-y-9">
@@ -270,8 +410,78 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                       Batch queue{batchItems.length > 0 ? ` (${batchItems.length})` : ''}
                     </span>
                   </button>
-              </div>
+                </div>
             </div>
+
+            {/* Product Category & Statutory Scope Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[var(--surface-sheet)] border border-[var(--border-subtle)]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="type-sm font-semibold text-[var(--ink-primary)] whitespace-nowrap">
+                  Category
+                </span>
+                <div
+                  className="inline-flex p-0.5 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)]"
+                  role="radiogroup"
+                  aria-label="Product category"
+                >
+                  {(['Cosmetics', 'Household Products'] as ProductCategory[]).map((cat) => {
+                    const active = productCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={isAnalyzing || isBatchRunning}
+                        onClick={() => onChangeCategory(cat)}
+                        className={`px-3 py-1 rounded-full text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                          active
+                            ? 'bg-[var(--accent-primary)] text-white font-semibold'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-medium'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <span className="text-[12.5px] text-[var(--ink-muted)]">
+                {productCategory === 'Cosmetics'
+                  ? 'S.I. No. 79 of 2021 · Cosmetics Labelling Regulations'
+                  : 'NAFDAC CHP Household & chemical labelling review'}
+              </span>
+            </div>
+
+            {/* Proactive Low-Quota / Exhausted-Quota Heads-Up Banner */}
+            {(isQuotaExhausted || isQuotaLow) && usage && (
+              <div
+                role="status"
+                className={`px-4 py-3 rounded-xl border flex items-start gap-3 ${
+                  isQuotaExhausted
+                    ? 'bg-[var(--status-err-bg)] border-[var(--status-err-border)] text-[var(--status-err-ink)]'
+                    : 'bg-[var(--status-warn-bg)] border-[var(--status-warn-border)] text-[var(--status-warn-ink)]'
+                }`}
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="min-w-0 text-[13px] leading-snug">
+                  <p className="font-semibold">
+                    {isQuotaExhausted
+                      ? `Daily AI vetting quota reached (${usage.requests_today}/${usage.daily_limit} scans used today)`
+                      : `Low daily quota: ${usage.remaining_today} of ${usage.daily_limit} scans remaining today`}
+                  </p>
+                  <p className="mt-0.5 opacity-90">
+                    {isQuotaExhausted
+                      ? `Quota resets at midnight Pacific Time${
+                          quotaResetLocal ? ` (${quotaResetLocal} local)` : ''
+                        }. You can still edit archived dossiers or adjust your tier limit below.`
+                      : `Prioritize urgent dossiers or adjust your configured daily limit in the quota ledger below${
+                          quotaResetLocal ? ` (resets at ${quotaResetLocal} local)` : ''
+                        }.`}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {uploadMode === 'batch' ? (
               <BatchQueuePanel
@@ -322,7 +532,9 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                     </span>
                     <div className="min-w-0">
                       <h3 className="font-display-tight type-heading font-bold text-[var(--ink-primary)]">
-                        Auditing label against the 2021 Gazette
+                        {productCategory === 'Household Products'
+                          ? 'Auditing label against NAFDAC Household Protocol'
+                          : 'Auditing label against the 2021 Gazette'}
                       </h3>
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 type-sm tabular-nums text-[var(--ink-muted)]">
                         <span className="truncate max-w-[240px]">{selectedFile?.name}</span>
@@ -330,6 +542,10 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                         <span className="inline-flex items-center gap-1 text-[var(--accent-ink)] font-semibold">
                           <Clock className="w-3.5 h-3.5" />
                           {formatElapsed(elapsedSeconds)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          {progressPct}%
                         </span>
                       </div>
                     </div>
@@ -345,10 +561,17 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                   </button>
                 </div>
 
-                {/* Live Mint Progress Track */}
-                <div className="mt-5 h-1.5 w-full rounded-full bg-[var(--accent-tint)]/75 dark:bg-[var(--surface-canvas)] overflow-hidden">
+                {/* Smooth Asymptotic Live Progress Track */}
+                <div
+                  role="progressbar"
+                  aria-valuenow={progressPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Label vetting progress"
+                  className="mt-5 h-2 w-full rounded-full bg-[var(--accent-tint)]/75 dark:bg-[var(--surface-canvas)] overflow-hidden"
+                >
                   <div
-                    className="h-full rounded-full bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)] transition-[width] duration-500 ease-[var(--ease-snappy)]"
+                    className="h-full rounded-full bg-[var(--accent-primary)] dark:bg-[var(--accent-ink)] transition-[width] duration-300 ease-out"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -381,7 +604,7 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                   )}
 
                   <ol className="flex-1 space-y-3.5">
-                    {ANALYSIS_STEPS.map((step, index) => {
+                    {analysisSteps.map((step, index) => {
                       const done = index < activeStepIndex;
                       const current = index === activeStepIndex;
                       return (
@@ -475,21 +698,14 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                         >
                           {selectedFiles.map((file, idx) => {
                             const url = previewUrls[idx];
-                            const panelLabel =
-                              selectedFiles.length === 1
-                                ? file.name
-                                : idx === 0
-                                ? 'Panel 1 (Front)'
-                                : idx === 1
-                                ? 'Panel 2 (Back)'
-                                : `Panel ${idx + 1}`;
+                            const roleValue = panelRoles[idx] || defaultRoleForIndex(idx);
                             return (
                               <div key={`${file.name}-${idx}`} className="relative flex flex-col items-center">
                                 {url && file.type !== 'application/pdf' ? (
                                   <div className="rounded-xl bg-[#E3ECD7] dark:bg-[#11241C] border border-[var(--border-subtle)] p-2.5">
                                     <img
                                       src={url}
-                                      alt={`Selected label panel ${idx + 1}`}
+                                      alt={`Selected label panel ${idx + 1} (${roleValue})`}
                                       referrerPolicy="no-referrer"
                                       className={`${
                                         selectedFiles.length === 1 ? 'max-h-60' : 'h-36 w-32'
@@ -512,10 +728,51 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
-                                <p className="mt-1.5 type-sm font-medium text-[var(--ink-primary)] max-w-[140px] truncate">
-                                  {panelLabel}
-                                </p>
-                                <p className="text-[12px] tabular-nums text-[var(--ink-muted)]">
+
+                                {selectedFiles.length > 1 ? (
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="mt-2 flex items-center gap-1"
+                                  >
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0}
+                                      onClick={(e) => handleSwapPanels(e, idx, idx - 1)}
+                                      aria-label={`Move panel ${idx + 1} left`}
+                                      title="Move left"
+                                      className="p-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-sheet)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-30 cursor-pointer disabled:cursor-default"
+                                    >
+                                      <ArrowLeft className="w-3 h-3" />
+                                    </button>
+                                    <select
+                                      value={roleValue}
+                                      onChange={(e) => handleRoleChange(idx, e.target.value)}
+                                      aria-label={`Panel ${idx + 1} role`}
+                                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-sheet)] px-1.5 py-0.5 text-[12px] font-medium text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)] cursor-pointer"
+                                    >
+                                      {PANEL_ROLE_OPTIONS.map((opt) => (
+                                        <option key={opt} value={opt}>
+                                          {opt}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      disabled={idx === selectedFiles.length - 1}
+                                      onClick={(e) => handleSwapPanels(e, idx, idx + 1)}
+                                      aria-label={`Move panel ${idx + 1} right`}
+                                      title="Move right"
+                                      className="p-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-sheet)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-30 cursor-pointer disabled:cursor-default"
+                                    >
+                                      <ArrowRight className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <p className="mt-1.5 type-sm font-medium text-[var(--ink-primary)] max-w-[200px] truncate">
+                                    {file.name}
+                                  </p>
+                                )}
+                                <p className="text-[12px] tabular-nums text-[var(--ink-muted)] mt-0.5">
                                   {formatBytes(file.size)}
                                 </p>
                               </div>
@@ -536,9 +793,10 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                             <span>Add another panel ({selectedFiles.length}/{MAX_FILES})</span>
                           </button>
                         )}
-                        {isOptimizing && (
-                          <p className="mt-2 type-sm text-[var(--accent-ink)]">
-                            Optimizing large image for fast upload...
+                        {processingLabel && (
+                          <p className="mt-2 type-sm text-[var(--accent-ink)] inline-flex items-center gap-1.5">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>{processingLabel}</span>
                           </p>
                         )}
                       </div>
@@ -556,11 +814,17 @@ export const InspectorView: React.FC<InspectorViewProps> = ({
                         <p className="font-display-tight type-heading font-bold text-[var(--ink-primary)]">
                           {isDragging
                             ? 'Release packaging artwork to inspect'
-                            : 'Drop label artwork here, or browse files'}
+                            : 'Drop, browse, or press Ctrl+V to paste'}
                         </p>
                         <p className="mt-2 type-body text-[var(--ink-muted)] max-w-[44ch]">
-                          Upload a single full wrap or separate front, back, and carton photos (up to 4 panels) for clause-by-clause NAFDAC compliance review.
+                          Upload a single full wrap, multi-page PDF dieline, or separate front, back, and carton photos (up to 4 panels) for clause-by-clause NAFDAC compliance review.
                         </p>
+                        {processingLabel && (
+                          <p className="mt-3 type-sm font-medium text-[var(--accent-ink)] inline-flex items-center gap-1.5">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>{processingLabel}</span>
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

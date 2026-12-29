@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { Check, X } from 'lucide-react';
 import type {
@@ -6,6 +6,7 @@ import type {
   ComplianceAnalysis,
   ComplianceIssue,
   IssueSeverity,
+  ProductCategory,
   RegulationRecord,
   UsageSnapshot,
 } from '../shared/types.ts';
@@ -19,6 +20,7 @@ import {
   signInWithGoogle,
   signOutFromGoogle,
 } from './firebase.ts';
+import { invalidateArtworkCache } from './utils/artworkBlob.ts';
 import {
   deleteCloudAnalysis,
   ensureUserProfile,
@@ -26,21 +28,75 @@ import {
   subscribeCloudAnalyses,
   upsertCloudAnalysis,
 } from './utils/firebaseSync.ts';
-import { AdvisoryReportView } from './components/AdvisoryReportView.tsx';
 import type { BatchQueueItem } from './components/BatchQueuePanel.tsx';
-import { HistoryView } from './components/HistoryView.tsx';
 import { InspectorView } from './components/InspectorView.tsx';
 import {
   CloudSyncSetupModal,
+  type EditorArtworkPanel,
   IngredientModal,
   IssueEditorModal,
   QuickGuideModal,
   RegulationModal,
 } from './components/Modals.tsx';
 import { CurvedStudioHero } from './components/CurvedStudioHero.tsx';
-import { RegulationsLibraryView } from './components/RegulationsLibraryView.tsx';
-import { ResultsView } from './components/ResultsView.tsx';
 import { type AppView, TopHeader } from './components/TopHeader.tsx';
+
+// Route-level code splitting for secondary workspace views
+const ResultsView = lazy(() =>
+  import('./components/ResultsView.tsx').then((m) => ({ default: m.ResultsView }))
+);
+const AdvisoryReportView = lazy(() =>
+  import('./components/AdvisoryReportView.tsx').then((m) => ({ default: m.AdvisoryReportView }))
+);
+const HistoryView = lazy(() =>
+  import('./components/HistoryView.tsx').then((m) => ({ default: m.HistoryView }))
+);
+const RegulationsLibraryView = lazy(() =>
+  import('./components/RegulationsLibraryView.tsx').then((m) => ({
+    default: m.RegulationsLibraryView,
+  }))
+);
+
+const VALID_URL_VIEWS = new Set<AppView>([
+  'landing',
+  'inspector',
+  'results',
+  'advisory',
+  'history',
+  'regulations',
+]);
+
+function parseRouteFromLocation(): { view: AppView; id: string | null } {
+  if (typeof window === 'undefined') return { view: 'landing', id: null };
+  const params = new URLSearchParams(window.location.search);
+  const rawView = (params.get('view') || '').trim() as AppView;
+  const id = params.get('id')?.trim() || null;
+  if (VALID_URL_VIEWS.has(rawView)) {
+    return { view: rawView, id };
+  }
+  return { view: 'landing', id: null };
+}
+
+function buildUrlForRoute(view: AppView, analysisId?: string | null): string {
+  const pathname = window.location.pathname || '/';
+  if (view === 'landing') return pathname;
+  const params = new URLSearchParams();
+  params.set('view', view);
+  if ((view === 'results' || view === 'advisory') && analysisId) {
+    params.set('id', analysisId);
+  }
+  return `${pathname}?${params.toString()}`;
+}
+
+const WorkspaceRouteFallback: React.FC = () => (
+  <div className="space-y-6 animate-pulse" aria-label="Loading view">
+    <div className="h-32 rounded-2xl bg-[var(--surface-sheet)] border border-[var(--border-subtle)]" />
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="lg:col-span-5 h-72 rounded-2xl bg-[var(--surface-sheet)] border border-[var(--border-subtle)]" />
+      <div className="lg:col-span-7 h-72 rounded-2xl bg-[var(--surface-sheet)] border border-[var(--border-subtle)]" />
+    </div>
+  </div>
+);
 
 const LOCAL_ARCHIVE_KEY = 'nafdac_local_archive_v1';
 const GAZETTE_BOOKMARKS_KEY = 'nafdac_gazette_bookmarks_v1';
@@ -57,13 +113,18 @@ function readLocalBookmarks(): string[] {
 }
 
 function toSummary(a: ComplianceAnalysis): AnalysisSummary {
+  const issues = Array.isArray(a.issues) ? a.issues : [];
   return {
     id: a.id,
     product_name: a.product_name,
     brand_name: a.brand_name,
     product_category: a.product_category,
     compliance_status: a.compliance_status,
-    issues_count: Array.isArray(a.issues) ? a.issues.length : 0,
+    issues_count: issues.length,
+    critical_count: issues.filter((i) => i.severity === 'Critical').length,
+    has_resubmission: Boolean(a.latest_resubmission),
+    has_artwork: a.has_artwork ?? (typeof a.artwork_count === 'number' ? a.artwork_count > 0 : undefined),
+    file_mime: a.file_mime || 'image/png',
     file_name: a.file_name,
     created_at: a.created_at,
     updated_at: a.updated_at,
@@ -103,7 +164,22 @@ function removeAnalysisFromLocal(id: string): ComplianceAnalysis[] {
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('landing');
+  const initialRoute = useMemo(() => parseRouteFromLocation(), []);
+  const [activeView, setActiveView] = useState<AppView>(() =>
+    initialRoute.view === 'results' || initialRoute.view === 'advisory'
+      ? initialRoute.id
+        ? 'history'
+        : 'inspector'
+      : initialRoute.view
+  );
+  const pendingDeepLinkRef = useRef<{ view: 'results' | 'advisory'; id: string } | null>(
+    (initialRoute.view === 'results' || initialRoute.view === 'advisory') && initialRoute.id
+      ? { view: initialRoute.view, id: initialRoute.id }
+      : null
+  );
+  const isHandlingPopstateRef = useRef(false);
+  const hasSyncedInitialUrlRef = useRef(false);
+
   const [isExitingHero, setIsExitingHero] = useState(false);
   const [morphOrigin, setMorphOrigin] = useState<'initial' | 'from-hero' | 'to-hero'>('initial');
   const heroExitTimerRef = useRef<number | null>(null);
@@ -115,8 +191,10 @@ export default function App() {
 
   // Upload & analysis state (supports 1 to 4 packaging panels)
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [panelRoles, setPanelRoles] = useState<string[]>([]);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [previewMimes, setPreviewMimes] = useState<string[]>([]);
+  const [productCategory, setProductCategory] = useState<ProductCategory>('Cosmetics');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const analysisAbortRef = useRef<AbortController | null>(null);
@@ -129,6 +207,10 @@ export default function App() {
 
   // Active analysis & persistent SQLite data + local browser mirror
   const [activeAnalysis, setActiveAnalysis] = useState<ComplianceAnalysis | null>(null);
+  const activeAnalysisRef = useRef<ComplianceAnalysis | null>(null);
+  useEffect(() => {
+    activeAnalysisRef.current = activeAnalysis;
+  }, [activeAnalysis]);
   const [historyList, setHistoryList] = useState<AnalysisSummary[]>([]);
   const [localBackupCount, setLocalBackupCount] = useState<number>(() =>
     typeof window !== 'undefined' ? readLocalArchive().length : 0
@@ -165,19 +247,42 @@ export default function App() {
   const [editingIssueModal, setEditingIssueModal] = useState<{
     open: boolean;
     issue: ComplianceIssue | null;
-  }>({ open: false, issue: null });
+    artworkPanels: EditorArtworkPanel[];
+    defaultPanelIndex: number;
+  }>({ open: false, issue: null, artworkPanels: [], defaultPanelIndex: 0 });
   const [quickGuideOpen, setQuickGuideOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{
+    id: number;
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+    durationMs?: number;
+  } | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-  }, []);
+  const showToast = useCallback(
+    (
+      msg: string,
+      options?: { actionLabel?: string; onAction?: () => void; durationMs?: number }
+    ) => {
+      setToastState({
+        id: Date.now() + Math.random(),
+        message: msg,
+        actionLabel: options?.actionLabel,
+        onAction: options?.onAction,
+        durationMs: options?.durationMs,
+      });
+    },
+    []
+  );
 
   useEffect(() => {
-    if (!toastMessage) return;
-    const t = window.setTimeout(() => setToastMessage(null), 3500);
+    if (!toastState) return;
+    const t = window.setTimeout(
+      () => setToastState(null),
+      toastState.durationMs ?? (toastState.onAction ? 5000 : 3500)
+    );
     return () => window.clearTimeout(t);
-  }, [toastMessage]);
+  }, [toastState]);
 
   // Clean up object URLs on file list change
   useEffect(() => {
@@ -254,7 +359,7 @@ export default function App() {
     } catch {
       // plain string
     }
-    return { quota: false, message: raw || 'Firebase Cloud Sync encountered an error.' };
+    return { quota: false, message: raw || 'Google Cloud Sync encountered an error.' };
   }, []);
 
   // Auth Readiness Gate: subscribe to Firebase Auth and ensure parent /users/{uid} exists
@@ -372,30 +477,13 @@ export default function App() {
     return unsubscribe;
   }, [authReady, firebaseUid, profileReady, formatCloudError]);
 
-  // Cloud SQL PostgreSQL sync on sign-in/sign-out (syncs local dossiers + label artworks)
+  // Reload strict per-user archive when auth state settles or changes (prevents cross-account leakage)
   useEffect(() => {
     if (!authReady) return;
-    if (!firebaseUid) {
-      void fetchHistory();
-      return;
-    }
-
-    let cancelled = false;
-    authFetch('/api/cloudsql/sync-local', { method: 'POST' })
-      .then(async (res) => {
-        if (!res.ok || cancelled) return;
-        const data = await res.json();
-        if (!cancelled && Array.isArray(data?.analyses)) {
-          setHistoryList(data.analyses as AnalysisSummary[]);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) void fetchHistory();
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    setHistoryLoading(true);
+    setHistoryList([]);
+    invalidateArtworkCache();
+    void fetchHistory();
   }, [authReady, firebaseUid, fetchHistory]);
 
   // Unified Archive: merges local SQLite summaries with live Firestore cloud dossiers
@@ -457,6 +545,8 @@ export default function App() {
   const handleSignOutGoogle = useCallback(async () => {
     try {
       await signOutFromGoogle();
+      invalidateArtworkCache();
+      setActiveAnalysis(null);
       setCloudSetupOpen(false);
       showToast('Signed out · Local archive remains available');
     } catch (err) {
@@ -679,12 +769,22 @@ export default function App() {
 
   const handleStartNewInspection = () => {
     setSelectedFiles([]);
+    setPanelRoles([]);
     setAnalyzeError(null);
     setActiveAnalysis(null);
     setMorphOrigin('initial');
     setActiveView('inspector');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
+
+  const handleSelectFiles = useCallback((files: File[], roles?: string[]) => {
+    setSelectedFiles(files);
+    if (roles) {
+      setPanelRoles(roles);
+    } else if (files.length === 0) {
+      setPanelRoles([]);
+    }
+  }, []);
 
   const handleSubmitAnalysis = async () => {
     if (selectedFiles.length === 0) return;
@@ -700,7 +800,7 @@ export default function App() {
       selectedFiles.forEach((file) => {
         formData.append('files', file);
       });
-      formData.append('category', 'Cosmetics');
+      formData.append('category', productCategory);
 
       const res = await optionalAuthFetch('/api/analyze', {
         method: 'POST',
@@ -789,7 +889,7 @@ export default function App() {
       try {
         const formData = new FormData();
         formData.append('files', item.file);
-        formData.append('category', 'Cosmetics');
+        formData.append('category', productCategory);
 
         const res = await optionalAuthFetch('/api/analyze', {
           method: 'POST',
@@ -846,64 +946,138 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const handleOpenSavedAnalysis = async (id: string) => {
-    const cloudFallback = cloudAnalysesMapRef.current[id];
-    try {
-      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(id)}`);
-      if (!res.ok) {
+  const handleOpenSavedAnalysis = useCallback(
+    async (id: string, targetView: 'results' | 'advisory' = 'results') => {
+      const cloudFallback = cloudAnalysesMapRef.current[id];
+      try {
+        const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(id)}`);
+        if (!res.ok) {
+          if (cloudFallback) {
+            // Hydrate cloud-synced dossier into server store transparently so edits & exports work
+            setSelectedFiles([]);
+            setActiveAnalysis(cloudFallback);
+            setLocalBackupCount(mirrorAnalysisToLocal(cloudFallback).length);
+            setActiveView(targetView);
+            window.scrollTo({ top: 0, behavior: 'auto' });
+            void optionalAuthFetch('/api/analyses/import', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ analyses: [cloudFallback] }),
+            })
+              .then(() => fetchHistory())
+              .catch(() => {});
+            return;
+          }
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || 'Could not load saved analysis.');
+        }
+
+        const data = await res.json();
+        setSelectedFiles([]);
+        let loaded = data as ComplianceAnalysis;
+
+        // Prefer newer cloud-synced edits while preserving local artwork presence
+        if (cloudFallback && (cloudFallback.updated_at || '') > (loaded.updated_at || '')) {
+          loaded = {
+            ...cloudFallback,
+            has_artwork: loaded.has_artwork,
+            artwork_count: loaded.artwork_count ?? cloudFallback.artwork_count,
+            artwork_mimes: loaded.artwork_mimes ?? cloudFallback.artwork_mimes,
+          };
+        }
+
+        setActiveAnalysis(loaded);
+        setLocalBackupCount(mirrorAnalysisToLocal(loaded).length);
+        setActiveView(targetView);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } catch (err) {
         if (cloudFallback) {
-          // Hydrate cloud-synced dossier into server store transparently so edits & exports work
           setSelectedFiles([]);
           setActiveAnalysis(cloudFallback);
-          setLocalBackupCount(mirrorAnalysisToLocal(cloudFallback).length);
-          setActiveView('results');
+          setActiveView(targetView);
           window.scrollTo({ top: 0, behavior: 'auto' });
-          void optionalAuthFetch('/api/analyses/import', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ analyses: [cloudFallback] }),
-          }).then(() => fetchHistory()).catch(() => {});
           return;
         }
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Could not load saved analysis.');
+        showToast(err instanceof Error ? err.message : 'Failed to open saved analysis.');
       }
+    },
+    [fetchHistory, showToast]
+  );
 
-      const data = await res.json();
-      setSelectedFiles([]);
-      let loaded = data as ComplianceAnalysis;
+  // Resolve deep-linked dossier URL (?view=results&id=... or ?view=advisory&id=...) once auth settles
+  useEffect(() => {
+    if (!authReady || !pendingDeepLinkRef.current) return;
+    const pending = pendingDeepLinkRef.current;
+    pendingDeepLinkRef.current = null;
+    void handleOpenSavedAnalysis(pending.id, pending.view);
+  }, [authReady, handleOpenSavedAnalysis]);
 
-      // Prefer newer cloud-synced edits while preserving local artwork presence
-      if (cloudFallback && (cloudFallback.updated_at || '') > (loaded.updated_at || '')) {
-        loaded = {
-          ...cloudFallback,
-          has_artwork: loaded.has_artwork,
-          artwork_count: loaded.artwork_count ?? cloudFallback.artwork_count,
-          artwork_mimes: loaded.artwork_mimes ?? cloudFallback.artwork_mimes,
-        };
+  // Sync active view + dossier ID to browser URL history so Back/Forward and reload work seamlessly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (pendingDeepLinkRef.current) return;
+
+    const targetUrl = buildUrlForRoute(activeView, activeAnalysis?.id);
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+
+    if (isHandlingPopstateRef.current) {
+      isHandlingPopstateRef.current = false;
+      return;
+    }
+
+    if (!hasSyncedInitialUrlRef.current) {
+      hasSyncedInitialUrlRef.current = true;
+      if (currentUrl !== targetUrl) {
+        window.history.replaceState({ view: activeView, id: activeAnalysis?.id || null }, '', targetUrl);
       }
+      return;
+    }
 
-      setActiveAnalysis(loaded);
-      setLocalBackupCount(mirrorAnalysisToLocal(loaded).length);
-      setActiveView('results');
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    } catch (err) {
-      if (cloudFallback) {
-        setSelectedFiles([]);
-        setActiveAnalysis(cloudFallback);
-        setActiveView('results');
-        window.scrollTo({ top: 0, behavior: 'auto' });
+    if (currentUrl !== targetUrl) {
+      window.history.pushState({ view: activeView, id: activeAnalysis?.id || null }, '', targetUrl);
+    }
+  }, [activeView, activeAnalysis?.id]);
+
+  // Handle browser Back / Forward navigation
+  useEffect(() => {
+    const onPopState = () => {
+      const { view, id } = parseRouteFromLocation();
+      isHandlingPopstateRef.current = true;
+      setMorphOrigin('initial');
+
+      if (view === 'results' || view === 'advisory') {
+        if (id && activeAnalysisRef.current?.id === id) {
+          setActiveView(view);
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        } else if (id) {
+          void handleOpenSavedAnalysis(id, view);
+        } else if (activeAnalysisRef.current) {
+          setActiveView(view);
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        } else {
+          setActiveView('inspector');
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }
         return;
       }
-      showToast(err instanceof Error ? err.message : 'Failed to open saved analysis.');
-    }
-  };
 
-  const persistUpdatedIssues = async (nextIssues: ComplianceIssue[]) => {
-    if (!activeAnalysis) return;
+      setActiveView(view);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [handleOpenSavedAnalysis]);
+
+  const persistUpdatedIssues = async (
+    nextIssues: ComplianceIssue[],
+    options?: { silent?: boolean; targetId?: string }
+  ): Promise<boolean> => {
+    const targetId = options?.targetId || activeAnalysisRef.current?.id;
+    if (!targetId) return false;
     setIsSavingEdits(true);
     try {
-      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(targetId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ issues: nextIssues }),
@@ -913,13 +1087,19 @@ export default function App() {
         throw new Error(data.error || 'Failed to save finding changes.');
       }
       const updated = data as ComplianceAnalysis;
-      setActiveAnalysis(updated);
+      if (activeAnalysisRef.current?.id === updated.id) {
+        setActiveAnalysis(updated);
+      }
       setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
       void pushToFirebaseIfSignedIn(updated);
       fetchHistory();
-      showToast('Compliance findings updated');
+      if (!options?.silent) {
+        showToast('Compliance findings updated');
+      }
+      return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to save changes.');
+      return false;
     } finally {
       setIsSavingEdits(false);
     }
@@ -976,32 +1156,47 @@ export default function App() {
     }
   };
 
-  const handleUpdateOfficerNotes = async (notes: string): Promise<boolean> => {
-    if (!activeAnalysis) return false;
-    setIsSavingEdits(true);
-    try {
-      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ officer_notes: notes }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not save internal officer notes.');
+  const handleUpdateOfficerNotes = useCallback(
+    async (
+      notes: string,
+      options?: { silent?: boolean; analysisId?: string }
+    ): Promise<boolean> => {
+      const targetId = options?.analysisId || activeAnalysisRef.current?.id;
+      if (!targetId) return false;
+      if (!options?.silent) {
+        setIsSavingEdits(true);
       }
-      const updated = data as ComplianceAnalysis;
-      setActiveAnalysis(updated);
-      setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
-      void pushToFirebaseIfSignedIn(updated);
-      showToast('Internal officer notes saved');
-      return true;
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to save notes.');
-      return false;
-    } finally {
-      setIsSavingEdits(false);
-    }
-  };
+      try {
+        const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(targetId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ officer_notes: notes }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Could not save internal officer notes.');
+        }
+        const updated = data as ComplianceAnalysis;
+        if (activeAnalysisRef.current?.id === updated.id) {
+          setActiveAnalysis(updated);
+        }
+        setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+        void pushToFirebaseIfSignedIn(updated);
+        if (!options?.silent) {
+          showToast('Internal officer notes saved');
+        }
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to save notes.');
+        return false;
+      } finally {
+        if (!options?.silent) {
+          setIsSavingEdits(false);
+        }
+      }
+    },
+    [pushToFirebaseIfSignedIn, showToast]
+  );
 
   const handleExportArchiveBackup = async () => {
     try {
@@ -1074,31 +1269,74 @@ export default function App() {
     description: string;
     regulation_cited: string;
     severity: IssueSeverity;
+    box_2d?: [number, number, number, number];
+    panel_index?: number;
   }) => {
     if (!activeAnalysis) return;
     const target = editingIssueModal.issue;
     let nextIssues: ComplianceIssue[];
 
     if (target) {
-      nextIssues = activeAnalysis.issues.map((item) =>
-        item.id === target.id ? { ...item, ...payload } : item
-      );
+      nextIssues = activeAnalysis.issues.map((item) => {
+        if (item.id !== target.id) return item;
+        const updated: ComplianceIssue = {
+          id: item.id,
+          description: payload.description,
+          regulation_cited: payload.regulation_cited,
+          severity: payload.severity,
+        };
+        if (payload.box_2d) {
+          updated.box_2d = payload.box_2d;
+          updated.panel_index = payload.panel_index ?? 0;
+        }
+        return updated;
+      });
     } else {
       const newIssue: ComplianceIssue = {
         id: crypto.randomUUID ? crypto.randomUUID() : `issue-${Date.now()}`,
-        ...payload,
+        description: payload.description,
+        regulation_cited: payload.regulation_cited,
+        severity: payload.severity,
+        ...(payload.box_2d
+          ? { box_2d: payload.box_2d, panel_index: payload.panel_index ?? 0 }
+          : {}),
       };
       nextIssues = [...activeAnalysis.issues, newIssue];
     }
 
-    setEditingIssueModal({ open: false, issue: null });
-    persistUpdatedIssues(nextIssues);
+    setEditingIssueModal({ open: false, issue: null, artworkPanels: [], defaultPanelIndex: 0 });
+    void persistUpdatedIssues(nextIssues);
   };
 
-  const handleDeleteIssue = (issueId: string) => {
-    if (!activeAnalysis) return;
-    const nextIssues = activeAnalysis.issues.filter((i) => i.id !== issueId);
-    persistUpdatedIssues(nextIssues);
+  const handleDeleteIssue = async (issueId: string) => {
+    const current = activeAnalysisRef.current;
+    if (!current) return;
+    const removedIdx = current.issues.findIndex((i) => i.id === issueId);
+    if (removedIdx < 0) return;
+    const removedIssue = current.issues[removedIdx];
+    const targetId = current.id;
+    const nextIssues = current.issues.filter((i) => i.id !== issueId);
+
+    const ok = await persistUpdatedIssues(nextIssues, { silent: true, targetId });
+    if (!ok) return;
+
+    showToast('Finding removed', {
+      durationMs: 5500,
+      actionLabel: 'Undo',
+      onAction: () => {
+        const latest = activeAnalysisRef.current;
+        if (!latest || latest.id !== targetId) return;
+        if (latest.issues.some((i) => i.id === removedIssue.id)) return;
+        const restored = [...latest.issues];
+        const insertAt = Math.min(removedIdx, restored.length);
+        restored.splice(insertAt, 0, removedIssue);
+        void persistUpdatedIssues(restored, { silent: true, targetId }).then((restoredOk) => {
+          if (restoredOk) {
+            showToast('Finding restored');
+          }
+        });
+      },
+    });
   };
 
   const handleDeleteSavedAnalysis = async (id: string) => {
@@ -1115,6 +1353,7 @@ export default function App() {
       if (firebaseUid && profileReady && cloudAnalysesMapRef.current[id]) {
         await deleteCloudAnalysis(firebaseUid, id);
       }
+      invalidateArtworkCache(id);
       setHistoryList((prev) => prev.filter((item) => item.id !== id));
       setLocalBackupCount(removeAnalysisFromLocal(id).length);
       if (activeAnalysis?.id === id) {
@@ -1123,6 +1362,86 @@ export default function App() {
       showToast('Inspection deleted');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Delete failed.');
+    }
+  };
+
+  const handleBulkDeleteAnalyses = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    try {
+      const res = await optionalAuthFetch('/api/analyses/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Could not delete selected dossiers.');
+      }
+
+      if (firebaseUid && profileReady) {
+        await Promise.all(
+          ids
+            .filter((id) => Boolean(cloudAnalysesMapRef.current[id]))
+            .map((id) => deleteCloudAnalysis(firebaseUid, id).catch(() => {}))
+        );
+      }
+
+      const idSet = new Set(ids);
+      ids.forEach((id) => {
+        invalidateArtworkCache(id);
+        removeAnalysisFromLocal(id);
+      });
+      setLocalBackupCount(readLocalArchive().length);
+      setHistoryList((prev) => prev.filter((item) => !idSet.has(item.id)));
+      if (activeAnalysis && idSet.has(activeAnalysis.id)) {
+        setActiveAnalysis(null);
+      }
+      showToast(`Deleted ${ids.length} ${ids.length === 1 ? 'dossier' : 'dossiers'}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Bulk delete failed.');
+    }
+  };
+
+  const handleBulkExportAnalyses = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    try {
+      const idSet = new Set(ids);
+      const res = await optionalAuthFetch('/api/analyses/export');
+      let allRecords: ComplianceAnalysis[] = [];
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.analyses)) {
+          allRecords = data.analyses as ComplianceAnalysis[];
+        }
+      }
+      const byId = new Map<string, ComplianceAnalysis>(allRecords.map((r) => [r.id, r]));
+      for (const id of ids) {
+        if (!byId.has(id) && cloudAnalysesMapRef.current[id]) {
+          byId.set(id, cloudAnalysesMapRef.current[id]);
+        }
+      }
+      const selected = Array.from(byId.values()).filter((r) => idSet.has(r.id));
+      if (selected.length === 0) {
+        throw new Error('Could not find full records for the selected dossiers.');
+      }
+      const payload = {
+        exported_at: new Date().toISOString(),
+        version: 1,
+        selected_count: selected.length,
+        analyses: selected,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nafdac-selected-dossiers-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${selected.length} ${selected.length === 1 ? 'dossier' : 'dossiers'}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Selected export failed.');
     }
   };
 
@@ -1189,6 +1508,8 @@ export default function App() {
                 <InspectorView
                   selectedFiles={selectedFiles}
                   previewUrls={previewUrls}
+                  panelRoles={panelRoles}
+                  productCategory={productCategory}
                   isAnalyzing={isAnalyzing}
                   errorMessage={analyzeError}
                   recentAnalyses={mergedHistoryList}
@@ -1197,7 +1518,9 @@ export default function App() {
                   batchItems={batchItems}
                   isBatchRunning={isBatchRunning}
                   batchPaceNotice={batchPaceNotice}
-                  onSelectFiles={setSelectedFiles}
+                  onSelectFiles={handleSelectFiles}
+                  onChangePanelRoles={setPanelRoles}
+                  onChangeCategory={setProductCategory}
                   onSubmitAnalysis={handleSubmitAnalysis}
                   onCancelAnalysis={handleCancelAnalysis}
                   onOpenAnalysis={handleOpenSavedAnalysis}
@@ -1212,86 +1535,114 @@ export default function App() {
                   onStartBatch={handleStartBatch}
                   onStopBatch={handleStopBatch}
                   onOpenBatchReport={handleOpenBatchReport}
-                />
-              )}
-
-              {activeView === 'results' && activeAnalysis && (
-                <ResultsView
-                  analysis={activeAnalysis}
-                  previewUrls={previewUrls}
-                  previewMimes={previewMimes}
-                  authKey={firebaseUid}
-                  isSaving={isSavingEdits}
-                  onSelectRegulation={setSelectedRegulation}
-                  onSelectIngredient={setSelectedIngredient}
-                  onAddIssue={() => setEditingIssueModal({ open: true, issue: null })}
-                  onEditIssue={(issue) => setEditingIssueModal({ open: true, issue })}
-                  onDeleteIssue={handleDeleteIssue}
-                  onUpdateMetadata={handleUpdateMetadata}
-                  onUpdateCheckedCorrections={handleUpdateCheckedCorrections}
-                  onUpdateOfficerNotes={handleUpdateOfficerNotes}
-                  onAnalysisUpdated={(updated) => {
-                    setActiveAnalysis(updated);
-                    setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
-                    void pushToFirebaseIfSignedIn(updated);
-                    fetchHistory();
-                    fetchUsage();
-                  }}
-                  onOpenAdvisory={() => {
-                    setMorphOrigin('initial');
-                    setActiveView('advisory');
-                    window.scrollTo({ top: 0, behavior: 'auto' });
-                  }}
                   onNotify={showToast}
                 />
               )}
 
-              {activeView === 'advisory' && activeAnalysis && (
-                <AdvisoryReportView
-                  analysis={activeAnalysis}
-                  onBack={() => {
-                    setMorphOrigin('initial');
-                    setActiveView('results');
-                    window.scrollTo({ top: 0, behavior: 'auto' });
-                  }}
-                />
-              )}
+              <Suspense fallback={<WorkspaceRouteFallback />}>
+                {activeView === 'results' && activeAnalysis && (
+                  <ResultsView
+                    analysis={activeAnalysis}
+                    previewUrls={previewUrls}
+                    previewMimes={previewMimes}
+                    panelRoles={panelRoles}
+                    authKey={firebaseUid}
+                    isSaving={isSavingEdits}
+                    onSelectRegulation={setSelectedRegulation}
+                    onSelectIngredient={setSelectedIngredient}
+                    onAddIssue={(panels, activePanelIdx) =>
+                      setEditingIssueModal({
+                        open: true,
+                        issue: null,
+                        artworkPanels: panels,
+                        defaultPanelIndex: activePanelIdx,
+                      })
+                    }
+                    onEditIssue={(issue, panels, activePanelIdx) =>
+                      setEditingIssueModal({
+                        open: true,
+                        issue,
+                        artworkPanels: panels,
+                        defaultPanelIndex: activePanelIdx,
+                      })
+                    }
+                    onDeleteIssue={handleDeleteIssue}
+                    onUpdateMetadata={handleUpdateMetadata}
+                    onUpdateCheckedCorrections={handleUpdateCheckedCorrections}
+                    onUpdateOfficerNotes={handleUpdateOfficerNotes}
+                    onAnalysisUpdated={(updated) => {
+                      invalidateArtworkCache(updated.id);
+                      setActiveAnalysis(updated);
+                      setLocalBackupCount(mirrorAnalysisToLocal(updated).length);
+                      void pushToFirebaseIfSignedIn(updated);
+                      fetchHistory();
+                      fetchUsage();
+                    }}
+                    onOpenAdvisory={() => {
+                      setMorphOrigin('initial');
+                      setActiveView('advisory');
+                      window.scrollTo({ top: 0, behavior: 'auto' });
+                    }}
+                    onNotify={showToast}
+                  />
+                )}
 
-              {activeView === 'history' && (
-                <HistoryView
-                  analyses={mergedHistoryList}
-                  loading={historyLoading}
-                  localBackupCount={localBackupCount}
-                  firebaseUser={firebaseUser}
-                  authReady={authReady}
-                  isSigningIn={isSigningIn}
-                  cloudSyncedCount={Object.keys(cloudAnalysesMap).length}
-                  cloudLastSyncedAt={cloudLastSyncedAt}
-                  cloudSyncError={cloudSyncError}
-                  isSyncingCloud={isSyncingCloud}
-                  onSignInGoogle={handleSignInGoogle}
-                  onSyncCloud={handleTriggerCloudSync}
-                  onOpenCloudSetup={() => setCloudSetupOpen(true)}
-                  onOpenAnalysis={handleOpenSavedAnalysis}
-                  onDeleteAnalysis={handleDeleteSavedAnalysis}
-                  onNewInspection={handleStartNewInspection}
-                  onExportBackup={handleExportArchiveBackup}
-                  onImportBackupFile={handleImportBackupFile}
-                  onRestoreLocalBackup={handleRestoreLocalBackup}
-                />
-              )}
+                {activeView === 'advisory' && activeAnalysis && (
+                  <AdvisoryReportView
+                    analysis={activeAnalysis}
+                    previewUrls={previewUrls}
+                    previewMimes={previewMimes}
+                    panelRoles={panelRoles}
+                    authKey={firebaseUid}
+                    defaultOfficerName={firebaseUser?.displayName || ''}
+                    onNotify={showToast}
+                    onBack={() => {
+                      setMorphOrigin('initial');
+                      setActiveView('results');
+                      window.scrollTo({ top: 0, behavior: 'auto' });
+                    }}
+                  />
+                )}
 
-              {activeView === 'regulations' && (
-                <RegulationsLibraryView
-                  regulations={regulations}
-                  loading={regulationsLoading}
-                  initialFocusSection={gazetteFocusSection}
-                  syncedBookmarks={syncedBookmarks}
-                  onBookmarksChange={handleBookmarksChange}
-                  onClearInitialFocus={() => setGazetteFocusSection(null)}
-                  onNotify={showToast}
-                />
-              )}
+                {activeView === 'history' && (
+                  <HistoryView
+                    analyses={mergedHistoryList}
+                    loading={historyLoading}
+                    localBackupCount={localBackupCount}
+                    authKey={firebaseUid}
+                    firebaseUser={firebaseUser}
+                    authReady={authReady}
+                    isSigningIn={isSigningIn}
+                    cloudSyncedCount={Object.keys(cloudAnalysesMap).length}
+                    cloudLastSyncedAt={cloudLastSyncedAt}
+                    cloudSyncError={cloudSyncError}
+                    isSyncingCloud={isSyncingCloud}
+                    onSignInGoogle={handleSignInGoogle}
+                    onSyncCloud={handleTriggerCloudSync}
+                    onOpenCloudSetup={() => setCloudSetupOpen(true)}
+                    onOpenAnalysis={(id) => void handleOpenSavedAnalysis(id)}
+                    onDeleteAnalysis={handleDeleteSavedAnalysis}
+                    onBulkDelete={handleBulkDeleteAnalyses}
+                    onBulkExport={handleBulkExportAnalyses}
+                    onNewInspection={handleStartNewInspection}
+                    onExportBackup={handleExportArchiveBackup}
+                    onImportBackupFile={handleImportBackupFile}
+                    onRestoreLocalBackup={handleRestoreLocalBackup}
+                  />
+                )}
+
+                {activeView === 'regulations' && (
+                  <RegulationsLibraryView
+                    regulations={regulations}
+                    loading={regulationsLoading}
+                    initialFocusSection={gazetteFocusSection}
+                    syncedBookmarks={syncedBookmarks}
+                    onBookmarksChange={handleBookmarksChange}
+                    onClearInitialFocus={() => setGazetteFocusSection(null)}
+                    onNotify={showToast}
+                  />
+                )}
+              </Suspense>
             </div>
           </main>
 
@@ -1338,8 +1689,17 @@ export default function App() {
         <IssueEditorModal
           initialIssue={editingIssueModal.issue}
           regulations={regulations}
+          artworkPanels={editingIssueModal.artworkPanels}
+          defaultPanelIndex={editingIssueModal.defaultPanelIndex}
           onSave={handleSaveIssue}
-          onClose={() => setEditingIssueModal({ open: false, issue: null })}
+          onClose={() =>
+            setEditingIssueModal({
+              open: false,
+              issue: null,
+              artworkPanels: [],
+              defaultPanelIndex: 0,
+            })
+          }
         />
       )}
 
@@ -1365,17 +1725,31 @@ export default function App() {
         />
       )}
 
-      {/* Subtle Toast Notification */}
-      {toastMessage && (
+      {/* Subtle Toast Notification with Optional Undo Action */}
+      {toastState && (
         <div
+          key={toastState.id}
           role="status"
           className="fixed bottom-6 right-6 z-50 no-print flex items-center gap-2.5 px-4.5 py-2.5 rounded-full bg-[var(--accent-primary)] text-white type-sm font-medium shadow-xl toast-slide-in"
         >
           <Check className="w-4 h-4 text-[#DAE7C7] shrink-0" />
-          <span>{toastMessage}</span>
+          <span>{toastState.message}</span>
+          {toastState.actionLabel && toastState.onAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toastState.onAction;
+                setToastState(null);
+                fn?.();
+              }}
+              className="ml-1 px-2.5 py-0.5 rounded-full bg-white/18 hover:bg-white/28 text-[#DAE7C7] font-semibold transition-colors cursor-pointer"
+            >
+              {toastState.actionLabel}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setToastMessage(null)}
+            onClick={() => setToastState(null)}
             aria-label="Dismiss notification"
             className="opacity-75 hover:opacity-100 transition-opacity duration-150 cursor-pointer"
           >

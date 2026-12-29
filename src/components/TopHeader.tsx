@@ -130,7 +130,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 }`}
               >
                 {' '}
-                · CHP Vetter
+                · CHP AI Vetting
               </span>
             </span>
           </button>
@@ -243,7 +243,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               type="button"
               disabled={!authReady || isSigningIn}
               onClick={onSignInGoogle}
-              title="Sign in with Google for Firebase Cloud Sync"
+              title="Sign in with Google for Google Cloud Sync"
               className={`hidden sm:inline-flex items-center justify-center gap-1.5 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 text-[var(--ink-primary)] hover:text-[var(--accent-ink)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                 showResultsActions ? 'w-9 p-0' : 'px-3.5'
               }`}

@@ -1,14 +1,28 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, gt, sql } from 'drizzle-orm';
 import type {
   AnalysisSummary,
   ComplianceAnalysis,
   ComplianceStatus,
   ProductCategory,
   ResubmissionCheckResult,
+  UsageSnapshot,
 } from '../../shared/types.ts';
-import { buildComplianceDirective, type AnalysisPatchPayload } from '../../server/db.ts';
+import {
+  buildComplianceDirective,
+  getNextPacificMidnightIso,
+  getPacificDateString,
+  type AnalysisPatchPayload,
+} from '../../server/db.ts';
 import { db } from './index.ts';
-import { analyses, analysisArtworks, resubmissionArtworks, users } from './schema.ts';
+import {
+  analyses,
+  analysisArtworks,
+  apiUsageLog,
+  appSettings,
+  resubmissionArtworkItems,
+  resubmissionArtworks,
+  users,
+} from './schema.ts';
 
 export interface ArtworkInput {
   fileName: string;
@@ -48,7 +62,7 @@ export async function getOrCreateUser(
 function rowToComplianceAnalysis(
   row: typeof analyses.$inferSelect,
   artworkMeta?: { count: number; mimes: string[] },
-  hasRevisedArtwork?: boolean
+  revisedMeta?: { hasAny: boolean; count: number; mimes: string[] }
 ): ComplianceAnalysis {
   const artworkCount = artworkMeta ? artworkMeta.count : row.artworkCount;
   const artworkMimes =
@@ -59,10 +73,12 @@ function rowToComplianceAnalysis(
       : [];
 
   let latestResubmission = row.resubmissionJson ?? null;
-  if (latestResubmission && hasRevisedArtwork !== undefined) {
+  if (latestResubmission && revisedMeta !== undefined) {
     latestResubmission = {
       ...latestResubmission,
-      has_revised_artwork: hasRevisedArtwork,
+      has_revised_artwork: revisedMeta.hasAny,
+      revised_artwork_count: revisedMeta.count,
+      revised_artwork_mimes: revisedMeta.mimes,
     };
   }
 
@@ -247,6 +263,9 @@ export async function listCloudSqlAnalyses(uid: string): Promise<AnalysisSummary
         complianceStatus: analyses.complianceStatus,
         issuesJson: analyses.issuesJson,
         fileName: analyses.fileName,
+        fileMime: analyses.fileMime,
+        artworkCount: analyses.artworkCount,
+        resubmissionJson: analyses.resubmissionJson,
         createdAt: analyses.createdAt,
         updatedAt: analyses.updatedAt,
       })
@@ -255,17 +274,25 @@ export async function listCloudSqlAnalyses(uid: string): Promise<AnalysisSummary
       .where(eq(users.uid, uid))
       .orderBy(desc(analyses.updatedAt));
 
-    return rows.map((row) => ({
-      id: row.id,
-      product_name: row.productName,
-      brand_name: row.brandName,
-      product_category: (row.productCategory || 'Cosmetics') as ProductCategory,
-      compliance_status: (row.complianceStatus || 'Non-Compliant') as ComplianceStatus,
-      issues_count: Array.isArray(row.issuesJson) ? row.issuesJson.length : 0,
-      file_name: row.fileName || '',
-      created_at: row.createdAt,
-      updated_at: row.updatedAt,
-    }));
+    return rows.map((row) => {
+      const issues = Array.isArray(row.issuesJson) ? row.issuesJson : [];
+      const criticalCount = issues.filter((i) => i?.severity === 'Critical').length;
+      return {
+        id: row.id,
+        product_name: row.productName,
+        brand_name: row.brandName,
+        product_category: (row.productCategory || 'Cosmetics') as ProductCategory,
+        compliance_status: (row.complianceStatus || 'Non-Compliant') as ComplianceStatus,
+        issues_count: issues.length,
+        critical_count: criticalCount,
+        has_resubmission: Boolean(row.resubmissionJson),
+        has_artwork: (row.artworkCount ?? 0) > 0,
+        file_mime: row.fileMime || 'image/png',
+        file_name: row.fileName || '',
+        created_at: row.createdAt,
+        updated_at: row.updatedAt,
+      };
+    });
   } catch (error) {
     console.error('Database list analyses failed:', error);
     throw new Error('Failed to load vetting archive from cloud database.', { cause: error });
@@ -311,11 +338,29 @@ export async function getCloudSqlAnalysisById(
       .where(eq(analysisArtworks.analysisId, id))
       .orderBy(asc(analysisArtworks.panelIndex));
 
-    const resubRow = await db
-      .select({ analysisId: resubmissionArtworks.analysisId })
-      .from(resubmissionArtworks)
-      .where(eq(resubmissionArtworks.analysisId, id))
-      .limit(1);
+    const resubItemRows = await db
+      .select({
+        panelIndex: resubmissionArtworkItems.panelIndex,
+        mimeType: resubmissionArtworkItems.mimeType,
+      })
+      .from(resubmissionArtworkItems)
+      .where(eq(resubmissionArtworkItems.analysisId, id))
+      .orderBy(asc(resubmissionArtworkItems.panelIndex));
+
+    let revisedCount = resubItemRows.length;
+    let revisedMimes = resubItemRows.map((r) => r.mimeType);
+
+    if (revisedCount === 0) {
+      const legacyResub = await db
+        .select({ mimeType: resubmissionArtworks.mimeType })
+        .from(resubmissionArtworks)
+        .where(eq(resubmissionArtworks.analysisId, id))
+        .limit(1);
+      if (legacyResub.length > 0) {
+        revisedCount = 1;
+        revisedMimes = [legacyResub[0].mimeType];
+      }
+    }
 
     return rowToComplianceAnalysis(
       rows[0].analysis,
@@ -323,7 +368,11 @@ export async function getCloudSqlAnalysisById(
         count: artworkRows.length,
         mimes: artworkRows.map((a) => a.mimeType),
       },
-      resubRow.length > 0
+      {
+        hasAny: revisedCount > 0,
+        count: revisedCount,
+        mimes: revisedMimes,
+      }
     );
   } catch (error) {
     console.error('Database get analysis failed:', error);
@@ -397,7 +446,7 @@ export async function saveCloudSqlResubmission(
   uid: string,
   analysisId: string,
   result: ResubmissionCheckResult,
-  revisedArtwork?: ArtworkInput
+  revisedArtworks?: ArtworkInput | ArtworkInput[]
 ): Promise<ComplianceAnalysis | null> {
   try {
     const existing = await getCloudSqlAnalysisById(uid, analysisId);
@@ -410,29 +459,53 @@ export async function saveCloudSqlResubmission(
       ])
     ).sort((a, b) => a - b);
 
+    const items = Array.isArray(revisedArtworks)
+      ? revisedArtworks.slice(0, 4)
+      : revisedArtworks
+      ? [revisedArtworks]
+      : [];
+
     const now = new Date().toISOString();
     const enrichedResult: ResubmissionCheckResult = {
       ...result,
-      has_revised_artwork: Boolean(revisedArtwork || result.has_revised_artwork),
+      has_revised_artwork: items.length > 0 || Boolean(result.has_revised_artwork),
+      revised_artwork_count: items.length > 0 ? items.length : result.revised_artwork_count,
+      revised_artwork_mimes:
+        items.length > 0 ? items.map((i) => i.mimeType) : result.revised_artwork_mimes,
     };
 
     await db.transaction(async (tx) => {
-      if (revisedArtwork) {
+      if (items.length > 0) {
+        await tx
+          .delete(resubmissionArtworkItems)
+          .where(eq(resubmissionArtworkItems.analysisId, analysisId));
+
+        await tx.insert(resubmissionArtworkItems).values(
+          items.map((item, idx) => ({
+            analysisId,
+            panelIndex: idx,
+            fileName: item.fileName,
+            mimeType: item.mimeType,
+            data: item.data,
+          }))
+        );
+
+        const primary = items[0];
         await tx
           .insert(resubmissionArtworks)
           .values({
             analysisId,
-            fileName: revisedArtwork.fileName,
-            mimeType: revisedArtwork.mimeType,
-            data: revisedArtwork.data,
+            fileName: primary.fileName,
+            mimeType: primary.mimeType,
+            data: primary.data,
             updatedAt: new Date(),
           })
           .onConflictDoUpdate({
             target: resubmissionArtworks.analysisId,
             set: {
-              fileName: revisedArtwork.fileName,
-              mimeType: revisedArtwork.mimeType,
-              data: revisedArtwork.data,
+              fileName: primary.fileName,
+              mimeType: primary.mimeType,
+              data: primary.data,
               updatedAt: new Date(),
             },
           });
@@ -459,25 +532,55 @@ export async function saveCloudSqlResubmission(
 
 export async function getCloudSqlResubmissionArtwork(
   uid: string,
-  analysisId: string
+  analysisId: string,
+  panelIndex = 0
 ): Promise<{ mime_type: string; data: Buffer } | null> {
   try {
-    const rows = await db
+    const itemRows = await db
       .select({
-        mimeType: resubmissionArtworks.mimeType,
-        data: resubmissionArtworks.data,
+        mimeType: resubmissionArtworkItems.mimeType,
+        data: resubmissionArtworkItems.data,
       })
-      .from(resubmissionArtworks)
-      .innerJoin(analyses, eq(resubmissionArtworks.analysisId, analyses.id))
+      .from(resubmissionArtworkItems)
+      .innerJoin(analyses, eq(resubmissionArtworkItems.analysisId, analyses.id))
       .innerJoin(users, eq(analyses.userId, users.id))
-      .where(and(eq(resubmissionArtworks.analysisId, analysisId), eq(users.uid, uid)))
+      .where(
+        and(
+          eq(resubmissionArtworkItems.analysisId, analysisId),
+          eq(resubmissionArtworkItems.panelIndex, panelIndex),
+          eq(users.uid, uid)
+        )
+      )
       .limit(1);
 
-    if (rows.length === 0) return null;
-    return {
-      mime_type: rows[0].mimeType,
-      data: Buffer.isBuffer(rows[0].data) ? rows[0].data : Buffer.from(rows[0].data),
-    };
+    if (itemRows.length > 0) {
+      return {
+        mime_type: itemRows[0].mimeType,
+        data: Buffer.isBuffer(itemRows[0].data) ? itemRows[0].data : Buffer.from(itemRows[0].data),
+      };
+    }
+
+    if (panelIndex === 0) {
+      const rows = await db
+        .select({
+          mimeType: resubmissionArtworks.mimeType,
+          data: resubmissionArtworks.data,
+        })
+        .from(resubmissionArtworks)
+        .innerJoin(analyses, eq(resubmissionArtworks.analysisId, analyses.id))
+        .innerJoin(users, eq(analyses.userId, users.id))
+        .where(and(eq(resubmissionArtworks.analysisId, analysisId), eq(users.uid, uid)))
+        .limit(1);
+
+      if (rows.length > 0) {
+        return {
+          mime_type: rows[0].mimeType,
+          data: Buffer.isBuffer(rows[0].data) ? rows[0].data : Buffer.from(rows[0].data),
+        };
+      }
+    }
+
+    return null;
   } catch (error) {
     console.error('Database get resubmission artwork failed:', error);
     throw new Error('Failed to load revised artwork from cloud database.', { cause: error });
@@ -550,4 +653,157 @@ export async function deleteCloudSqlAnalysis(uid: string, id: string): Promise<b
     console.error('Database delete analysis failed:', error);
     throw new Error('Failed to delete compliance dossier from cloud database.', { cause: error });
   }
+}
+
+/* --- Persistent Cloud SQL API Quota & Usage Tracking --- */
+const PRIMARY_AUDIT_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_DAILY_LIMIT = 250;
+const DEFAULT_RPM_LIMIT = 10;
+
+export async function recordCloudSqlApiUsage(params: {
+  model: string;
+  endpoint: 'label_audit' | 'ingredient_lookup';
+  promptTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  status?: 'ok' | 'rate_limited' | 'error';
+}): Promise<void> {
+  try {
+    const now = new Date();
+    const pacificDate = getPacificDateString(now);
+    const promptTokens = Math.max(0, Math.round(params.promptTokens ?? 0));
+    const outputTokens = Math.max(0, Math.round(params.outputTokens ?? 0));
+    const totalTokens = Math.max(promptTokens + outputTokens, Math.round(params.totalTokens ?? 0));
+
+    await db.insert(apiUsageLog).values({
+      model: params.model,
+      endpoint: params.endpoint,
+      pacificDate,
+      promptTokens,
+      outputTokens,
+      totalTokens,
+      status: params.status ?? 'ok',
+      createdAt: now.toISOString(),
+    });
+  } catch (error) {
+    console.error('Cloud SQL recordApiUsage failed:', error);
+  }
+}
+
+export async function getCloudSqlUsageLimits(): Promise<{ dailyLimit: number; rpmLimit: number }> {
+  try {
+    const rows = await db
+      .select({ key: appSettings.key, value: appSettings.value })
+      .from(appSettings);
+
+    const map = new Map(rows.map((r) => [r.key, r.value]));
+    const dailyParsed = map.has('usage_daily_limit')
+      ? Number(map.get('usage_daily_limit'))
+      : DEFAULT_DAILY_LIMIT;
+    const rpmParsed = map.has('usage_rpm_limit')
+      ? Number(map.get('usage_rpm_limit'))
+      : DEFAULT_RPM_LIMIT;
+
+    return {
+      dailyLimit:
+        Number.isFinite(dailyParsed) && dailyParsed >= 1
+          ? Math.round(dailyParsed)
+          : DEFAULT_DAILY_LIMIT,
+      rpmLimit:
+        Number.isFinite(rpmParsed) && rpmParsed >= 1 ? Math.round(rpmParsed) : DEFAULT_RPM_LIMIT,
+    };
+  } catch (error) {
+    console.error('Cloud SQL getUsageLimits failed:', error);
+    return { dailyLimit: DEFAULT_DAILY_LIMIT, rpmLimit: DEFAULT_RPM_LIMIT };
+  }
+}
+
+export async function setCloudSqlUsageLimits(params: {
+  dailyLimit?: number;
+  rpmLimit?: number;
+}): Promise<{ dailyLimit: number; rpmLimit: number }> {
+  if (typeof params.dailyLimit === 'number' && Number.isFinite(params.dailyLimit)) {
+    const val = String(Math.round(params.dailyLimit));
+    await db
+      .insert(appSettings)
+      .values({ key: 'usage_daily_limit', value: val, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: val, updatedAt: new Date() },
+      });
+  }
+  if (typeof params.rpmLimit === 'number' && Number.isFinite(params.rpmLimit)) {
+    const val = String(Math.round(params.rpmLimit));
+    await db
+      .insert(appSettings)
+      .values({ key: 'usage_rpm_limit', value: val, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: val, updatedAt: new Date() },
+      });
+  }
+  return getCloudSqlUsageLimits();
+}
+
+export async function getCloudSqlUsageSnapshot(): Promise<UsageSnapshot> {
+  const now = new Date();
+  const pacificDate = getPacificDateString(now);
+  const oneMinuteAgoIso = new Date(now.getTime() - 60_000).toISOString();
+  const { dailyLimit, rpmLimit } = await getCloudSqlUsageLimits();
+
+  const [todayStats] = await db
+    .select({
+      requestsToday: sql<number>`count(*)::int`,
+      tokensToday: sql<number>`coalesce(sum(${apiUsageLog.totalTokens}), 0)::int`,
+      lastRequestAt: sql<string | null>`max(${apiUsageLog.createdAt})`,
+    })
+    .from(apiUsageLog)
+    .where(and(eq(apiUsageLog.pacificDate, pacificDate), eq(apiUsageLog.model, PRIMARY_AUDIT_MODEL)));
+
+  const [minuteStats] = await db
+    .select({
+      requestsLastMinute: sql<number>`count(*)::int`,
+      tokensLastMinute: sql<number>`coalesce(sum(${apiUsageLog.totalTokens}), 0)::int`,
+    })
+    .from(apiUsageLog)
+    .where(
+      and(
+        gte(apiUsageLog.createdAt, oneMinuteAgoIso),
+        eq(apiUsageLog.model, PRIMARY_AUDIT_MODEL)
+      )
+    );
+
+  const [avgTokenRow] = await db
+    .select({
+      avgTokens: sql<number | null>`avg(${apiUsageLog.totalTokens})::float`,
+    })
+    .from(apiUsageLog)
+    .where(and(eq(apiUsageLog.model, PRIMARY_AUDIT_MODEL), gt(apiUsageLog.totalTokens, 0)));
+
+  const [ingredientRow] = await db
+    .select({
+      count: sql<number>`count(*)::int`,
+    })
+    .from(apiUsageLog)
+    .where(
+      and(eq(apiUsageLog.pacificDate, pacificDate), eq(apiUsageLog.endpoint, 'ingredient_lookup'))
+    );
+
+  const requestsToday = Number(todayStats?.requestsToday ?? 0);
+
+  return {
+    model: PRIMARY_AUDIT_MODEL,
+    pacific_date: pacificDate,
+    daily_limit: dailyLimit,
+    rpm_limit: rpmLimit,
+    requests_today: requestsToday,
+    remaining_today: Math.max(0, dailyLimit - requestsToday),
+    requests_last_minute: Number(minuteStats?.requestsLastMinute ?? 0),
+    tokens_today: Number(todayStats?.tokensToday ?? 0),
+    tokens_last_minute: Number(minuteStats?.tokensLastMinute ?? 0),
+    avg_tokens_per_scan: avgTokenRow?.avgTokens ? Math.round(Number(avgTokenRow.avgTokens)) : 0,
+    ingredient_lookups_today: Number(ingredientRow?.count ?? 0),
+    reset_at_iso: getNextPacificMidnightIso(now),
+    last_request_at: todayStats?.lastRequestAt ?? null,
+  };
 }

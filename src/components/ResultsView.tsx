@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -13,31 +13,44 @@ import {
   EyeOff,
   FileDiff,
   FileText,
+  Loader2,
   Pin,
   PinOff,
   Plus,
   Search,
+  ShieldAlert,
   Trash2,
   X,
   XCircle,
   ZoomIn,
 } from 'lucide-react';
 import type { ComplianceAnalysis, ComplianceIssue, IssueSeverity } from '../../shared/types.ts';
+import {
+  detectRestrictedIngredients,
+  type RestrictedIngredientMatch,
+} from '../../shared/restrictedIngredients.ts';
 import { ArtworkLightboxModal } from './ArtworkLightboxModal.tsx';
+import type { EditorArtworkPanel } from './Modals.tsx';
 import { RegulationLinkedText } from './RegulationLinkedText.tsx';
 import { ResubmissionDiffModal } from './ResubmissionDiffModal.tsx';
 import { useAuthenticatedArtworkPanels } from '../utils/artworkBlob.ts';
+import { usePdfPreviewImage } from '../utils/pdfRender.ts';
 
 interface ResultsViewProps {
   analysis: ComplianceAnalysis;
   previewUrls: string[];
   previewMimes: string[];
+  panelRoles?: string[];
   authKey?: string | null;
   isSaving: boolean;
   onSelectRegulation: (section: string) => void;
   onSelectIngredient: (ingredient: string) => void;
-  onAddIssue: () => void;
-  onEditIssue: (issue: ComplianceIssue) => void;
+  onAddIssue: (panels: EditorArtworkPanel[], activePanelIndex: number) => void;
+  onEditIssue: (
+    issue: ComplianceIssue,
+    panels: EditorArtworkPanel[],
+    activePanelIndex: number
+  ) => void;
   onDeleteIssue: (issueId: string) => void;
   onUpdateMetadata: (payload: {
     product_name: string;
@@ -45,7 +58,10 @@ interface ResultsViewProps {
     manufacturer_address_detected: string;
   }) => Promise<boolean>;
   onUpdateCheckedCorrections: (indices: number[]) => void;
-  onUpdateOfficerNotes: (notes: string) => Promise<boolean>;
+  onUpdateOfficerNotes: (
+    notes: string,
+    options?: { silent?: boolean; analysisId?: string }
+  ) => Promise<boolean>;
   onAnalysisUpdated: (updated: ComplianceAnalysis) => void;
   onOpenAdvisory?: () => void;
   onNotify?: (message: string) => void;
@@ -111,6 +127,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   analysis,
   previewUrls,
   previewMimes,
+  panelRoles = [],
   authKey,
   isSaving,
   onSelectRegulation,
@@ -133,11 +150,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         label:
           previewUrls.length === 1
             ? analysis.file_name || 'Submitted artwork'
-            : idx === 0
-            ? 'Panel 1 (Front)'
-            : idx === 1
-            ? 'Panel 2 (Back)'
-            : `Panel ${idx + 1}`,
+            : panelRoles[idx] ||
+              (idx === 0 ? 'Front / PDP' : idx === 1 ? 'Back / Info' : `Panel ${idx + 1}`),
       }));
     }
     const count = analysis.artwork_count ?? (analysis.has_artwork ? 1 : 0);
@@ -153,14 +167,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         count === 1
           ? analysis.file_name || 'Submitted artwork'
           : idx === 0
-          ? 'Panel 1 (Front)'
+          ? 'Front / PDP'
           : idx === 1
-          ? 'Panel 2 (Back)'
+          ? 'Back / Info'
           : `Panel ${idx + 1}`,
     }));
   }, [
     previewUrls,
     previewMimes,
+    panelRoles,
     analysis.id,
     analysis.has_artwork,
     analysis.artwork_count,
@@ -175,6 +190,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const resolvedArtworkUrl = currentPanel?.resolvedSrc || null;
   const resolvedArtworkLoading = Boolean(currentPanel?.loading);
   const resolvedArtworkMime = currentPanel?.mimeType || analysis.file_mime || 'image/png';
+  const { resolvedImageUrl: displayArtworkUrl, isPdfRendering } = usePdfPreviewImage(
+    resolvedArtworkUrl,
+    resolvedArtworkMime
+  );
   const lightboxPanels = useMemo(
     () =>
       artworkPanels
@@ -190,6 +209,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   );
 
   const [hoveredIssueText, setHoveredIssueText] = useState<string>('');
+  const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
   const [hoveredIngredient, setHoveredIngredient] = useState<string>('');
   const [copiedDirective, setCopiedDirective] = useState(false);
   const [copiedChecklist, setCopiedChecklist] = useState(false);
@@ -215,7 +235,52 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     () => new Set(analysis.checked_corrections || [])
   );
   const [officerNotesDraft, setOfficerNotesDraft] = useState<string>(analysis.officer_notes || '');
-  const [notesDirty, setNotesDirty] = useState(false);
+  const [notesSaveStatus, setNotesSaveStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
+  const notesTimerRef = useRef<number | null>(null);
+  const notesDraftRef = useRef<string>(analysis.officer_notes || '');
+  const notesDirtyRef = useRef<boolean>(false);
+  const notesAnalysisIdRef = useRef<string>(analysis.id);
+
+  const flushOfficerNotes = useCallback(
+    async (silent = true) => {
+      if (notesTimerRef.current !== null) {
+        window.clearTimeout(notesTimerRef.current);
+        notesTimerRef.current = null;
+      }
+      if (!notesDirtyRef.current) return;
+      const draftToSave = notesDraftRef.current;
+      const targetId = notesAnalysisIdRef.current;
+      notesDirtyRef.current = false;
+      setNotesSaveStatus('saving');
+      const ok = await onUpdateOfficerNotes(draftToSave, { silent, analysisId: targetId });
+      if (notesAnalysisIdRef.current === targetId) {
+        if (ok) {
+          setNotesSaveStatus(notesDirtyRef.current ? 'dirty' : 'saved');
+        } else {
+          notesDirtyRef.current = true;
+          setNotesSaveStatus('error');
+        }
+      }
+    },
+    [onUpdateOfficerNotes]
+  );
+
+  // Flush any pending unsaved officer notes when switching dossiers or unmounting
+  useEffect(() => {
+    return () => {
+      if (notesTimerRef.current !== null) {
+        window.clearTimeout(notesTimerRef.current);
+        notesTimerRef.current = null;
+      }
+      if (notesDirtyRef.current) {
+        notesDirtyRef.current = false;
+        void onUpdateOfficerNotes(notesDraftRef.current, {
+          silent: true,
+          analysisId: notesAnalysisIdRef.current,
+        });
+      }
+    };
+  }, [analysis.id, onUpdateOfficerNotes]);
 
   useEffect(() => {
     setShowLabelPreview(rawArtworkPanels.length > 0);
@@ -232,8 +297,12 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setMetaError(null);
     setIngredientFilter('');
     setCheckedCorrections(new Set(analysis.checked_corrections || []));
-    setOfficerNotesDraft(analysis.officer_notes || '');
-    setNotesDirty(false);
+    const initialNotes = analysis.officer_notes || '';
+    setOfficerNotesDraft(initialNotes);
+    notesDraftRef.current = initialNotes;
+    notesDirtyRef.current = false;
+    notesAnalysisIdRef.current = analysis.id;
+    setNotesSaveStatus('saved');
   }, [analysis.id, rawArtworkPanels.length]);
 
   useEffect(() => {
@@ -297,6 +366,29 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     }
     return flagged;
   }, [analysis.ingredients_list, analysis.issues]);
+
+  const restrictedMatches = useMemo<RestrictedIngredientMatch[]>(() => {
+    if ((analysis.product_category || 'Cosmetics') !== 'Cosmetics') return [];
+    return detectRestrictedIngredients(analysis.ingredients_list);
+  }, [analysis.product_category, analysis.ingredients_list]);
+
+  const prohibitedMatches = useMemo(
+    () => restrictedMatches.filter((m) => m.entry.level === 'Prohibited'),
+    [restrictedMatches]
+  );
+
+  const controlledMatches = useMemo(
+    () => restrictedMatches.filter((m) => m.entry.level === 'Controlled'),
+    [restrictedMatches]
+  );
+
+  const restrictedByIngredient = useMemo(() => {
+    const map = new Map<string, RestrictedIngredientMatch>();
+    for (const match of restrictedMatches) {
+      map.set(match.declaredIngredient.toLowerCase(), match);
+    }
+    return map;
+  }, [restrictedMatches]);
 
   const filteredIngredients = useMemo(() => {
     const q = ingredientFilter.trim().toLowerCase();
@@ -382,11 +474,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     });
   };
 
-  const handleSaveOfficerNotes = async () => {
-    const ok = await onUpdateOfficerNotes(officerNotesDraft);
-    if (ok) {
-      setNotesDirty(false);
+  const handleNotesChange = (value: string) => {
+    setOfficerNotesDraft(value);
+    notesDraftRef.current = value;
+    notesDirtyRef.current = true;
+    setNotesSaveStatus('dirty');
+    if (notesTimerRef.current !== null) {
+      window.clearTimeout(notesTimerRef.current);
     }
+    notesTimerRef.current = window.setTimeout(() => {
+      void flushOfficerNotes(true);
+    }, 1000);
   };
 
   const formattedDate = new Date(analysis.updated_at || analysis.created_at).toLocaleString(undefined, {
@@ -520,7 +618,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
                 <div className="min-w-0">
                   <span className="inline-flex items-center px-3 py-1 rounded-full bg-[var(--accent-tint)] text-[var(--accent-ink)] type-sm font-medium mb-3">
-                    Compliance Vetting Report · S.I. No. 79 of 2021
+                    Compliance Vetting Report · {analysis.product_category || 'Cosmetics'}
+                    {(analysis.product_category || 'Cosmetics') === 'Cosmetics'
+                      ? ' · S.I. No. 79 of 2021'
+                      : ''}
                   </span>
                   <h1 className="text-[var(--ink-primary)]">
                     {analysis.product_name}
@@ -608,6 +709,102 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Primary Findings & Corrections Column (8 cols) */}
         <div className="lg:col-span-8 lg:order-2 space-y-8">
+          {/* NAFDAC Prohibited & Controlled Cosmetic Ingredients Watchlist Banner */}
+          {restrictedMatches.length > 0 && (
+            <section
+              role="alert"
+              className={`rounded-2xl p-5 sm:p-6 border ${
+                prohibitedMatches.length > 0
+                  ? 'bg-[var(--status-err-bg)] border-2 border-[var(--status-err-border)]'
+                  : 'bg-[var(--status-warn-bg)] border border-[var(--status-warn-border)]'
+              }`}
+            >
+              <div className="flex items-start gap-3.5">
+                <span
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                    prohibitedMatches.length > 0
+                      ? 'bg-[var(--status-err-ink)] text-white'
+                      : 'bg-[var(--status-warn-ink)] text-white'
+                  }`}
+                >
+                  <ShieldAlert className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 flex-1 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2
+                      className={`font-display-tight font-bold ${
+                        prohibitedMatches.length > 0
+                          ? 'text-[var(--status-err-ink)]'
+                          : 'text-[var(--status-warn-ink)]'
+                      }`}
+                    >
+                      {prohibitedMatches.length > 0
+                        ? `Prohibited cosmetic ${
+                            prohibitedMatches.length === 1 ? 'ingredient' : 'ingredients'
+                          } detected (${prohibitedMatches.length})`
+                        : `Controlled ingredient watchlist (${controlledMatches.length})`}
+                    </h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[12px] font-semibold ${
+                        prohibitedMatches.length > 0
+                          ? 'bg-[var(--status-err-ink)] text-white'
+                          : 'bg-[var(--status-warn-ink)] text-white'
+                      }`}
+                    >
+                      NAFDAC Safety Watchlist
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {restrictedMatches.map((match) => {
+                      const isBanned = match.entry.level === 'Prohibited';
+                      return (
+                        <div
+                          key={`${match.entry.id}-${match.declaredIngredient}`}
+                          className="p-3.5 rounded-xl bg-[var(--surface-sheet)]/90 border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-start justify-between gap-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide ${
+                                  isBanned
+                                    ? 'bg-[var(--status-err-bg)] text-[var(--status-err-ink)] border border-[var(--status-err-border)]'
+                                    : 'bg-[var(--status-warn-bg)] text-[var(--status-warn-ink)] border border-[var(--status-warn-border)]'
+                                }`}
+                              >
+                                {match.entry.level}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onSelectIngredient(match.declaredIngredient)}
+                                className="type-body font-bold text-[var(--ink-primary)] hover:underline underline-offset-4 cursor-pointer"
+                              >
+                                {match.declaredIngredient}
+                              </button>
+                              <span className="text-[12px] text-[var(--ink-muted)]">
+                                · {match.entry.category}
+                              </span>
+                            </div>
+                            <p className="type-sm text-[var(--ink-secondary)] mt-1">
+                              {match.entry.summary}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onSelectRegulation(match.entry.regulationRef)}
+                            className="type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 shrink-0 self-start cursor-pointer"
+                          >
+                            {match.entry.regulationRef}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
           <section className="bg-[var(--surface-sheet)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-[0_14px_34px_-26px_rgba(8,72,45,0.18)]">
             {/* Deep Forest-Green Compliance Directive Banner */}
             <div className="relative overflow-hidden p-6 sm:p-8 bg-[#08482D] dark:bg-[#0B3525] border-b border-[#0E5637] dark:border-[#1B523C] text-[#F5F8EF]">
@@ -653,7 +850,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={onAddIssue}
+                      onClick={() => onAddIssue(lightboxPanels, activePanelIndex)}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F5F8EF] text-[#08482D] hover:bg-white type-sm font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DAE7C7]"
                     >
                       <Plus className="w-4 h-4" />
@@ -736,7 +933,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               {visibleIssues.length > 0 ? (
                 <div className="divide-y divide-[var(--border-subtle)]">
                   {visibleIssues.map(({ issue, originalIndex }) => {
-                    const isPinSelected = activeIssueId === issue.id;
+                    const isPinSelected = activeIssueId === issue.id || hoveredPinId === issue.id;
                     const isHighlighted =
                       isPinSelected ||
                       (hoveredIngredient.length > 0 &&
@@ -848,17 +1045,23 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => onEditIssue(issue)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEditIssue(issue, lightboxPanels, activePanelIndex);
+                                  }}
                                   aria-label="Edit finding"
-                                  className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                                  className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] cursor-pointer"
                                 >
                                   <Edit2 className="w-4 h-4" />
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmDeleteId(issue.id)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteId(issue.id);
+                                  }}
                                   aria-label="Remove finding"
-                                  className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--status-err-ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                                  className="p-2 rounded-lg text-[var(--ink-muted)] hover:text-[var(--status-err-ink)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] cursor-pointer"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -987,21 +1190,44 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   Private to NAFDAC vetting records · Excluded from the printed Official Compliance Advisory.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={!notesDirty || isSaving}
-                onClick={handleSaveOfficerNotes}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-white type-sm font-semibold transition-colors cursor-pointer"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>{notesDirty ? 'Save notes' : 'Saved'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {notesSaveStatus === 'saving' ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-secondary)] type-sm font-medium">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-ink)]" />
+                    <span>Saving…</span>
+                  </span>
+                ) : notesSaveStatus === 'error' ? (
+                  <button
+                    type="button"
+                    onClick={() => void flushOfficerNotes(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--status-err-bg)] border border-[var(--status-err-border)] text-[var(--status-err-ink)] type-sm font-semibold cursor-pointer"
+                  >
+                    <span>Retry save</span>
+                  </button>
+                ) : notesSaveStatus === 'dirty' ? (
+                  <button
+                    type="button"
+                    onClick={() => void flushOfficerNotes(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white type-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Save now</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--accent-tint)]/75 text-[var(--accent-ink)] type-sm font-medium">
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Auto-saved</span>
+                  </span>
+                )}
+              </div>
             </div>
             <textarea
               value={officerNotesDraft}
-              onChange={(e) => {
-                setOfficerNotesDraft(e.target.value);
-                setNotesDirty(true);
+              onChange={(e) => handleNotesChange(e.target.value)}
+              onBlur={() => {
+                if (notesDirtyRef.current) {
+                  void flushOfficerNotes(true);
+                }
               }}
               rows={3}
               placeholder="Record internal follow-up remarks, NAPAMS file numbers, or supervisor comments..."
@@ -1090,19 +1316,19 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                       }`}
                     >
-                      Panel {idx + 1}
+                      {panel.label}
                     </button>
                   ))}
                 </div>
               )}
 
-              {resolvedArtworkLoading || !resolvedArtworkUrl ? (
+              {resolvedArtworkLoading || isPdfRendering || !resolvedArtworkUrl ? (
                 <div className="w-full h-56 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] flex items-center justify-center animate-pulse">
                   <span className="type-sm font-medium text-[var(--ink-muted)]">
-                    Loading label artwork...
+                    {isPdfRendering ? 'Rendering PDF proof...' : 'Loading label artwork...'}
                   </span>
                 </div>
-              ) : resolvedArtworkMime === 'application/pdf' ? (
+              ) : !displayArtworkUrl && resolvedArtworkMime === 'application/pdf' ? (
                 <button
                   type="button"
                   onClick={() => setLightboxOpen(true)}
@@ -1116,70 +1342,107 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     Open full PDF proof
                   </p>
                 </button>
-              ) : (
-                <div className="group relative w-full p-5 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 overflow-hidden transition-colors duration-150 flex items-center justify-center">
-                  <div className="relative inline-block max-w-full">
-                    <img
-                      src={resolvedArtworkUrl}
-                      alt={`Uploaded label for ${analysis.product_name}`}
-                      referrerPolicy="no-referrer"
-                      onError={() => setArtworkLoadFailed(true)}
+              ) : displayArtworkUrl ? (
+                <div className="space-y-2.5">
+                  <div className="group relative w-full p-5 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 overflow-hidden transition-colors duration-150 flex items-center justify-center">
+                    <div className="relative inline-block max-w-full">
+                      <img
+                        src={displayArtworkUrl}
+                        alt={`Uploaded label for ${analysis.product_name}`}
+                        referrerPolicy="no-referrer"
+                        onError={() => setArtworkLoadFailed(true)}
+                        onClick={() => setLightboxOpen(true)}
+                        className="block max-w-full max-h-80 object-contain rounded-lg cursor-zoom-in"
+                      />
+                      {/* Interactive Pinpoint Bounding Boxes */}
+                      {showPins &&
+                        indexedIssues
+                          .filter(
+                            ({ issue }) =>
+                              Array.isArray(issue.box_2d) &&
+                              issue.box_2d.length === 4 &&
+                              (issue.panel_index ?? 0) === activePanelIndex
+                          )
+                          .map(({ issue, originalIndex }) => {
+                            const [ymin, xmin, ymax, xmax] = issue.box_2d!;
+                            const isSelected =
+                              activeIssueId === issue.id || hoveredPinId === issue.id;
+                            const pinNum = String(originalIndex + 1).padStart(2, '0');
+                            return (
+                              <button
+                                key={issue.id}
+                                type="button"
+                                onMouseEnter={() => setHoveredPinId(issue.id)}
+                                onMouseLeave={() =>
+                                  setHoveredPinId((prev) => (prev === issue.id ? null : prev))
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveIssueId(issue.id);
+                                  const rowEl = document.getElementById(`finding-row-${issue.id}`);
+                                  rowEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                }}
+                                title={`Finding ${pinNum} (${issue.regulation_cited}): ${issue.description}`}
+                                style={{
+                                  top: `${ymin / 10}%`,
+                                  left: `${xmin / 10}%`,
+                                  height: `${Math.max(4, (ymax - ymin) / 10)}%`,
+                                  width: `${Math.max(4, (xmax - xmin) / 10)}%`,
+                                }}
+                                className={`absolute rounded-md border-2 transition-all duration-150 cursor-pointer ${
+                                  isSelected
+                                    ? 'border-[#D95D1E] bg-[#D95D1E]/22 ring-2 ring-[#D95D1E]/60 pinpoint-active-pulse z-20'
+                                    : 'border-[#D95D1E]/80 bg-[#D95D1E]/10 hover:bg-[#D95D1E]/20 z-10'
+                                }`}
+                              >
+                                <span className="absolute -top-2.5 -left-2.5 px-1.5 py-0.5 rounded-full bg-[#D95D1E] text-white text-[10px] font-bold leading-none shadow-sm">
+                                  {pinNum}
+                                </span>
+                              </button>
+                            );
+                          })}
+                    </div>
+                    <button
+                      type="button"
                       onClick={() => setLightboxOpen(true)}
-                      className="block max-w-full max-h-80 object-contain rounded-lg cursor-zoom-in"
-                    />
-                    {/* Interactive Pinpoint Bounding Boxes */}
-                    {showPins &&
-                      indexedIssues
-                        .filter(
-                          ({ issue }) =>
-                            Array.isArray(issue.box_2d) &&
-                            issue.box_2d.length === 4 &&
-                            (issue.panel_index ?? 0) === activePanelIndex
-                        )
-                        .map(({ issue, originalIndex }) => {
-                          const [ymin, xmin, ymax, xmax] = issue.box_2d!;
-                          const isSelected = activeIssueId === issue.id;
-                          const pinNum = String(originalIndex + 1).padStart(2, '0');
-                          return (
-                            <button
-                              key={issue.id}
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setActiveIssueId(issue.id);
-                                const rowEl = document.getElementById(`finding-row-${issue.id}`);
-                                rowEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                              }}
-                              title={`Finding ${pinNum} (${issue.regulation_cited}): ${issue.description}`}
-                              style={{
-                                top: `${ymin / 10}%`,
-                                left: `${xmin / 10}%`,
-                                height: `${Math.max(4, (ymax - ymin) / 10)}%`,
-                                width: `${Math.max(4, (xmax - xmin) / 10)}%`,
-                              }}
-                              className={`absolute rounded-md border-2 transition-all duration-150 cursor-pointer ${
-                                isSelected
-                                  ? 'border-[#D95D1E] bg-[#D95D1E]/22 ring-2 ring-[#D95D1E]/60 pinpoint-active-pulse z-20'
-                                  : 'border-[#D95D1E]/80 bg-[#D95D1E]/10 hover:bg-[#D95D1E]/20 z-10'
-                              }`}
-                            >
-                              <span className="absolute -top-2.5 -left-2.5 px-1.5 py-0.5 rounded-full bg-[#D95D1E] text-white text-[10px] font-bold leading-none shadow-sm">
-                                {pinNum}
-                              </span>
-                            </button>
-                          );
-                        })}
+                      className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#08482D]/92 text-white type-sm font-medium opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5 text-[#DAE7C7]" />
+                      <span>Inspect proof</span>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setLightboxOpen(true)}
-                    className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#08482D]/92 text-white type-sm font-medium opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer"
-                  >
-                    <ZoomIn className="w-3.5 h-3.5 text-[#DAE7C7]" />
-                    <span>Inspect proof</span>
-                  </button>
+
+                  {/* Two-Way Pinpoint Hover / Selection Preview Strip */}
+                  {showPins && (() => {
+                    const previewTargetId = hoveredPinId || activeIssueId;
+                    if (!previewTargetId) return null;
+                    const entry = indexedIssues.find(
+                      ({ issue }) =>
+                        issue.id === previewTargetId &&
+                        Array.isArray(issue.box_2d) &&
+                        issue.box_2d.length === 4 &&
+                        (issue.panel_index ?? 0) === activePanelIndex
+                    );
+                    if (!entry) return null;
+                    const pinNum = String(entry.originalIndex + 1).padStart(2, '0');
+                    return (
+                      <div className="px-3.5 py-2.5 rounded-xl bg-[var(--surface-page)] border border-[#D95D1E]/35 flex items-start gap-2.5">
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#D95D1E] text-white text-[11px] font-bold tabular-nums shrink-0 mt-0.5">
+                          {pinNum}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[12px] font-semibold text-[var(--accent-ink)] tabular-nums">
+                            {entry.issue.severity} · {entry.issue.regulation_cited}
+                          </p>
+                          <p className="text-[12.5px] leading-snug text-[var(--ink-secondary)] line-clamp-2 mt-0.5">
+                            {entry.issue.description}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
-              )}
+              ) : null}
             </section>
           )}
 
@@ -1262,6 +1525,9 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <div className="flex flex-wrap gap-2">
                     {filteredIngredients.map((ing) => {
                       const ingLower = ing.toLowerCase();
+                      const restricted = restrictedByIngredient.get(ingLower);
+                      const isProhibited = restricted?.entry.level === 'Prohibited';
+                      const isControlled = restricted?.entry.level === 'Controlled';
                       const isFlagged = flaggedIngredients.has(ingLower);
                       const isHoverMatched =
                         hoveredIssueText.length > 0 && hoveredIssueText.includes(ingLower);
@@ -1274,18 +1540,26 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           onMouseLeave={() => setHoveredIngredient('')}
                           onClick={() => onSelectIngredient(ing)}
                           title={
-                            isFlagged
+                            isProhibited
+                              ? `${ing}: PROHIBITED cosmetic substance (${restricted?.entry.canonicalName}). Select to inspect.`
+                              : isControlled
+                              ? `${ing}: CONTROLLED cosmetic substance (${restricted?.entry.canonicalName}). Select to inspect.`
+                              : isFlagged
                               ? `${ing}: referenced in a compliance finding. Select to inspect.`
                               : `Inspect ${ing}`
                           }
                           className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full type-sm border transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
-                            isHoverMatched || isFlagged
+                            isProhibited
+                              ? 'bg-[var(--status-err-bg)] border-[var(--status-err-border)] text-[var(--status-err-ink)] font-bold'
+                              : isControlled || isHoverMatched || isFlagged
                               ? 'bg-[var(--status-warn-bg)] border-[var(--status-warn-border)] text-[var(--status-warn-ink)] font-semibold'
                               : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--ink-primary)] hover:bg-[var(--accent-tint)] hover:border-[var(--accent-primary)]/40 hover:text-[var(--accent-ink)] font-medium'
                           }`}
                         >
                           <span className="truncate max-w-[200px]">{ing}</span>
-                          {isFlagged && (
+                          {isProhibited ? (
+                            <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          ) : (isControlled || isFlagged) && (
                             <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           )}
                         </button>
@@ -1383,11 +1657,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         />
       )}
 
-      {/* Side-by-Side Re-Submission Diff Modal */}
+      {/* Side-by-Side & Wipe-Slider Re-Submission Diff Modal */}
       {resubmissionOpen && (
         <ResubmissionDiffModal
           analysis={analysis}
           originalArtworkUrl={artworkPanels[0]?.resolvedSrc || null}
+          originalPanels={lightboxPanels.map((p) => ({
+            src: p.src,
+            mimeType: p.mimeType,
+            label: p.label,
+          }))}
+          authKey={authKey}
           onUpdatedAnalysis={(updated) => {
             onAnalysisUpdated(updated);
             onNotify?.('Re-submission verification complete');

@@ -1,11 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, CheckCircle2, Cloud, CloudOff, ExternalLink, Loader2, X } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  Crosshair,
+  ExternalLink,
+  Loader2,
+  X,
+} from 'lucide-react';
 import type {
   ComplianceIssue,
   IssueSeverity,
   RegulationRecord,
 } from '../../shared/types.ts';
+import { usePdfPreviewImage } from '../utils/pdfRender.ts';
 
 interface ModalShellProps {
   title: string;
@@ -251,16 +261,33 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({
 };
 
 /* --- 3. Add / Edit Regulatory Finding Modal --- */
+export interface EditorArtworkPanel {
+  src: string;
+  mimeType: string;
+  label: string;
+  panelIndex: number;
+}
+
 interface IssueEditorModalProps {
   initialIssue: ComplianceIssue | null;
   regulations: RegulationRecord[];
-  onSave: (payload: { description: string; regulation_cited: string; severity: IssueSeverity }) => void;
+  artworkPanels?: EditorArtworkPanel[];
+  defaultPanelIndex?: number;
+  onSave: (payload: {
+    description: string;
+    regulation_cited: string;
+    severity: IssueSeverity;
+    box_2d?: [number, number, number, number];
+    panel_index?: number;
+  }) => void;
   onClose: () => void;
 }
 
 export const IssueEditorModal: React.FC<IssueEditorModalProps> = ({
   initialIssue,
   regulations,
+  artworkPanels = [],
+  defaultPanelIndex = 0,
   onSave,
   onClose,
 }) => {
@@ -269,7 +296,91 @@ export const IssueEditorModal: React.FC<IssueEditorModalProps> = ({
     initialIssue?.regulation_cited || regulations[0]?.section_number || 'Regulation 3(6)'
   );
   const [severity, setSeverity] = useState<IssueSeverity>(initialIssue?.severity || 'Major');
+  const [box2d, setBox2d] = useState<[number, number, number, number] | undefined>(
+    Array.isArray(initialIssue?.box_2d) && initialIssue.box_2d.length === 4
+      ? initialIssue.box_2d
+      : undefined
+  );
+  const [panelIndex, setPanelIndex] = useState<number>(
+    typeof initialIssue?.panel_index === 'number' ? initialIssue.panel_index : defaultPanelIndex
+  );
+  const [pinPickerOpen, setPinPickerOpen] = useState<boolean>(
+    Boolean(Array.isArray(initialIssue?.box_2d) && initialIssue.box_2d.length === 4)
+  );
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const imgBoxRef = useRef<HTMLDivElement | null>(null);
+  const drawStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [draftBox, setDraftBox] = useState<[number, number, number, number] | null>(null);
+
+  const activePanel =
+    artworkPanels.find((p) => p.panelIndex === panelIndex) || artworkPanels[0] || null;
+  const { resolvedImageUrl: pickerImageUrl } = usePdfPreviewImage(
+    pinPickerOpen && activePanel ? activePanel.src : null,
+    activePanel?.mimeType || 'image/png'
+  );
+
+  const toNormalizedCoords = (e: React.PointerEvent<HTMLDivElement>): { x: number; y: number } | null => {
+    const el = imgBoxRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = Math.max(0, Math.min(1000, Math.round(((e.clientX - rect.left) / rect.width) * 1000)));
+    const y = Math.max(0, Math.min(1000, Math.round(((e.clientY - rect.top) / rect.height) * 1000)));
+    return { x, y };
+  };
+
+  const handlePinPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pt = toNormalizedCoords(e);
+    if (!pt) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawStartRef.current = pt;
+    setDraftBox([pt.y, pt.x, pt.y, pt.x]);
+  };
+
+  const handlePinPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drawStartRef.current) return;
+    const pt = toNormalizedCoords(e);
+    if (!pt) return;
+    const start = drawStartRef.current;
+    setDraftBox([
+      Math.min(start.y, pt.y),
+      Math.min(start.x, pt.x),
+      Math.max(start.y, pt.y),
+      Math.max(start.x, pt.x),
+    ]);
+  };
+
+  const handlePinPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drawStartRef.current) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const start = drawStartRef.current;
+    drawStartRef.current = null;
+    const pt = toNormalizedCoords(e) || start;
+    let ymin = Math.min(start.y, pt.y);
+    let xmin = Math.min(start.x, pt.x);
+    let ymax = Math.max(start.y, pt.y);
+    let xmax = Math.max(start.x, pt.x);
+
+    // If user clicked without dragging, create a clean target box centered on the click
+    if (ymax - ymin < 25 && xmax - xmin < 25) {
+      const half = 60;
+      ymin = Math.max(0, pt.y - half);
+      xmin = Math.max(0, pt.x - half);
+      ymax = Math.min(1000, pt.y + half);
+      xmax = Math.min(1000, pt.x + half);
+    }
+
+    setDraftBox(null);
+    setBox2d([ymin, xmin, ymax, xmax]);
+    if (activePanel) {
+      setPanelIndex(activePanel.panelIndex);
+    }
+  };
+
+  const displayedBox = draftBox || box2d;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,6 +392,7 @@ export const IssueEditorModal: React.FC<IssueEditorModalProps> = ({
       description: description.trim(),
       regulation_cited: regulationCited.trim(),
       severity,
+      ...(box2d ? { box_2d: box2d, panel_index: activePanel?.panelIndex ?? panelIndex } : {}),
     });
   };
 
@@ -291,7 +403,7 @@ export const IssueEditorModal: React.FC<IssueEditorModalProps> = ({
       maxWidthClass="max-w-xl"
       onClose={onClose}
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-5 max-h-[76vh] overflow-y-auto pr-1">
         {validationError && (
           <p className="type-sm font-medium text-[var(--status-err-ink)]">{validationError}</p>
         )}
@@ -305,7 +417,7 @@ export const IssueEditorModal: React.FC<IssueEditorModalProps> = ({
           </label>
           <textarea
             id="issue-desc"
-            rows={4}
+            rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Describe the specific labelling non-compliance found..."
@@ -358,17 +470,115 @@ export const IssueEditorModal: React.FC<IssueEditorModalProps> = ({
           </div>
         </div>
 
+        {/* Optional Manual Pinpoint Location Picker */}
+        {artworkPanels.length > 0 && (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setPinPickerOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 type-sm font-semibold text-[var(--accent-ink)] hover:underline underline-offset-4 cursor-pointer"
+              >
+                <Crosshair className="w-4 h-4" />
+                <span>
+                  {box2d
+                    ? pinPickerOpen
+                      ? 'Hide pinpoint editor'
+                      : 'Edit pinpoint location on label'
+                    : pinPickerOpen
+                    ? 'Hide pinpoint editor'
+                    : 'Pin location on label artwork (optional)'}
+                </span>
+              </button>
+              {box2d && (
+                <button
+                  type="button"
+                  onClick={() => setBox2d(undefined)}
+                  className="text-[12px] font-semibold text-[var(--status-err-ink)] hover:underline cursor-pointer"
+                >
+                  Clear pin
+                </button>
+              )}
+            </div>
+
+            {pinPickerOpen && (
+              <div className="space-y-2.5">
+                {artworkPanels.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {artworkPanels.map((p) => (
+                      <button
+                        key={p.panelIndex}
+                        type="button"
+                        onClick={() => {
+                          setPanelIndex(p.panelIndex);
+                          setBox2d(undefined);
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[12px] font-medium border cursor-pointer transition-colors ${
+                          (activePanel?.panelIndex ?? 0) === p.panelIndex
+                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]/45 text-[var(--accent-ink)] font-semibold'
+                            : 'bg-[var(--surface-sheet)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <p className="text-[12px] text-[var(--ink-muted)]">
+                  Click and drag on the label image to draw a highlight box, or click once to drop a marker.
+                </p>
+
+                <div className="rounded-lg bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] p-3 flex items-center justify-center">
+                  {pickerImageUrl ? (
+                    <div
+                      ref={imgBoxRef}
+                      onPointerDown={handlePinPointerDown}
+                      onPointerMove={handlePinPointerMove}
+                      onPointerUp={handlePinPointerUp}
+                      onPointerCancel={handlePinPointerUp}
+                      className="relative inline-block max-w-full cursor-crosshair select-none touch-none"
+                    >
+                      <img
+                        src={pickerImageUrl}
+                        alt="Draw pinpoint highlight on label"
+                        draggable={false}
+                        className="block max-h-60 max-w-full object-contain rounded-md pointer-events-none"
+                      />
+                      {displayedBox && (
+                        <div
+                          style={{
+                            top: `${displayedBox[0] / 10}%`,
+                            left: `${displayedBox[1] / 10}%`,
+                            height: `${Math.max(3, (displayedBox[2] - displayedBox[0]) / 10)}%`,
+                            width: `${Math.max(3, (displayedBox[3] - displayedBox[1]) / 10)}%`,
+                          }}
+                          className="pointer-events-none absolute rounded-md border-2 border-[#D95D1E] bg-[#D95D1E]/22 ring-2 ring-[#D95D1E]/45"
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <span className="py-8 text-[12.5px] text-[var(--ink-muted)]">
+                      Loading artwork preview…
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="pt-4 flex items-center justify-end gap-3 border-t border-[var(--border-subtle)]">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="px-4 py-2 rounded-lg type-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="px-5 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)]"
+            className="px-5 py-2 rounded-lg type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-sheet)] cursor-pointer"
           >
             Save finding
           </button>
@@ -387,18 +597,18 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ onClose }) => 
   const steps = [
     {
       n: '1',
-      title: 'Upload single or multi-panel artwork',
-      body: 'Drop up to 4 photos (front, back, side, carton) for one product, or switch to Batch queue to vet up to 10 SKUs sequentially.',
+      title: 'Upload, paste, or drop PDF & photo panels',
+      body: 'Drop up to 4 photos or multi-page PDF dielines, or press Ctrl+V to paste a screenshot directly onto the vetting stage.',
     },
     {
       n: '2',
       title: 'Inspect pinpoint highlights & zoomed proof',
-      body: 'Hover or click any finding to pulse its exact spot on the bottle image. Click Zoom to pan, zoom, and rotate fine print.',
+      body: 'Hover or click any finding or pin to cross-highlight its exact spot on the bottle image. Click Zoom to pan, zoom to cursor, and rotate fine print.',
     },
     {
       n: '3',
-      title: 'Edit findings, add private notes & verify re-submissions',
-      body: 'Click any citation to read the verbatim 2021 law, save private NAFDAC notes, or click Verify re-submission to diff revised artwork.',
+      title: 'Edit findings, pin manually & verify re-submissions',
+      body: 'Click any citation to read the verbatim 2021 law, draw manual pinpoint boxes when adding findings, or click Verify re-submission to diff revised artwork.',
     },
     {
       n: '4',
@@ -408,16 +618,20 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ onClose }) => 
   ];
 
   const shortcuts = [
+    { key: 'Ctrl+V', label: 'Paste screenshot directly into Upload or Diff' },
     { key: 'Esc', label: 'Close any open modal or zoom lightbox' },
     { key: '+ / -', label: 'Zoom in or out inside Artwork Lightbox' },
+    { key: '0', label: 'Reset zoom & rotation in Artwork Lightbox' },
     { key: 'R', label: 'Rotate label 90° clockwise in Lightbox' },
+    { key: 'P', label: 'Toggle pinpoint highlights in Lightbox' },
     { key: '← / →', label: 'Switch panels in multi-panel Lightbox' },
+    { key: '/', label: 'Focus search inside Regulations Gazette' },
   ];
 
   return (
     <ModalShell
       title="Officer quick guide"
-      subtitle="NAFDAC CHP Label Vetting Studio · S.I. No. 79 of 2021"
+      subtitle="NAFDAC · CHP AI Vetting Assistant · S.I. No. 79 of 2021"
       serifTitle
       maxWidthClass="max-w-2xl"
       onClose={onClose}

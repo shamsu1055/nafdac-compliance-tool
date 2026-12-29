@@ -7,7 +7,7 @@ interface RegulationLinkedTextProps {
 }
 
 const REGULATION_REGEX =
-  /(Regulation\s+\d+(?:\(\w+\))?|Reg\.\s*\d+(?:\(\w+\))?|First\s+Schedule|Second\s+Schedule)/gi;
+  /(Regulation\s+\d+(?:\([a-z0-9]+\))*|Reg\.\s*\d+(?:\([a-z0-9]+\))*|First\s+Schedule|Second\s+Schedule)/gi;
 
 function normalizeCitation(raw: string): string {
   return raw.replace(/^Reg\.\s*/i, 'Regulation ');
@@ -24,7 +24,7 @@ export const RegulationLinkedText: React.FC<RegulationLinkedTextProps> = ({
     <>
       {parts.map((part, idx) => {
         if (
-          /^(?:Regulation\s+\d+(?:\(\w+\))?|Reg\.\s*\d+(?:\(\w+\))?|First\s+Schedule|Second\s+Schedule)$/i.test(
+          /^(?:Regulation\s+\d+(?:\([a-z0-9]+\))*|Reg\.\s*\d+(?:\([a-z0-9]+\))*|First\s+Schedule|Second\s+Schedule)$/i.test(
             part
           )
         ) {

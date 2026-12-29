@@ -1,4 +1,4 @@
-export type ProductCategory = 'Cosmetics' | 'Household Products' | 'Food & Beverages';
+export type ProductCategory = 'Cosmetics' | 'Household Products';
 
 export type ComplianceStatus = 'Compliant' | 'Non-Compliant';
 
@@ -35,6 +35,8 @@ export interface ResubmissionCheckResult {
   }>;
   resolved_correction_indices: number[];
   has_revised_artwork?: boolean;
+  revised_artwork_count?: number;
+  revised_artwork_mimes?: string[];
 }
 
 export interface IngredientUse {
@@ -74,6 +76,10 @@ export interface AnalysisSummary {
   product_category: ProductCategory;
   compliance_status: ComplianceStatus;
   issues_count: number;
+  critical_count?: number;
+  has_resubmission?: boolean;
+  has_artwork?: boolean;
+  file_mime?: string;
   file_name: string;
   created_at: string;
   updated_at: string;

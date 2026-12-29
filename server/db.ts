@@ -92,6 +92,16 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS analysis_resubmission_artwork_items (
+    analysis_id TEXT NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    panel_index INTEGER NOT NULL,
+    file_name TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (analysis_id, panel_index)
+  );
+
   CREATE TABLE IF NOT EXISTS api_usage_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     model TEXT NOT NULL,
@@ -386,18 +396,32 @@ export function findRegulationBySection(sectionNumber: string): RegulationRecord
     .get<RegulationRecord>(trimmed, exactPattern);
   if (exact) return exact;
 
+  // 1b. Nested sub-clause parent resolution (e.g. "Regulation 5(1)(a)" -> "Regulation 5(1)" -> "Regulation 5")
+  let candidate = clean;
+  while (/\([a-z0-9]+\)$/i.test(candidate)) {
+    candidate = candidate.replace(/\([a-z0-9]+\)$/i, '').trim();
+    if (!candidate) break;
+    const parentExact = db
+      .prepare(
+        'SELECT id, section_number, topic, product_type, rule_text, keywords FROM regulations WHERE LOWER(section_number) = LOWER(?) LIMIT 1'
+      )
+      .get<RegulationRecord>(`Regulation ${candidate}`);
+    if (parentExact) return parentExact;
+  }
+
   // 2. Parent regulation match (e.g., "Regulation 3" -> aggregate all verbatim subregulations Regulation 3(1), 3(2), ...)
-  if (/^\d+$/.test(clean)) {
+  const rootNum = candidate || clean;
+  if (/^\d+$/.test(rootNum)) {
     const children = db
       .prepare(
         'SELECT id, section_number, topic, product_type, rule_text, keywords FROM regulations WHERE section_number LIKE ? ORDER BY id ASC'
       )
-      .all<RegulationRecord>(`Regulation ${clean}(%)`);
+      .all<RegulationRecord>(`Regulation ${rootNum}(%)`);
 
     if (children.length > 0) {
       return {
         id: children[0].id,
-        section_number: `Regulation ${clean}`,
+        section_number: `Regulation ${rootNum}`,
         topic: children[0].topic,
         product_type: children[0].product_type,
         rule_text: children.map((c) => c.rule_text).join('\n'),
@@ -473,7 +497,11 @@ interface AnalysisRow {
   updated_at: string;
 }
 
-function hydrateAnalysis(row: AnalysisRow, artworkMimes: string[] = []): ComplianceAnalysis {
+function hydrateAnalysis(
+  row: AnalysisRow,
+  artworkMimes: string[] = [],
+  revisedMimes: string[] = []
+): ComplianceAnalysis {
   let checkedCorrections: number[] = [];
   try {
     const parsed = JSON.parse(row.checked_corrections_json || '[]');
@@ -489,9 +517,18 @@ function hydrateAnalysis(row: AnalysisRow, artworkMimes: string[] = []): Complia
     try {
       const parsed = JSON.parse(row.resubmission_json) as ResubmissionCheckResult;
       if (parsed && typeof parsed === 'object') {
+        const revCount =
+          revisedMimes.length > 0 ? revisedMimes.length : row.has_revised_artwork ? 1 : 0;
         latestResubmission = {
           ...parsed,
-          has_revised_artwork: Boolean(row.has_revised_artwork),
+          has_revised_artwork: revCount > 0,
+          revised_artwork_count: revCount,
+          revised_artwork_mimes:
+            revisedMimes.length > 0
+              ? revisedMimes
+              : revCount > 0
+              ? parsed.revised_artwork_mimes || ['image/jpeg']
+              : [],
         };
       }
     } catch {
@@ -577,9 +614,15 @@ export function saveAnalysis(analysis: ComplianceAnalysis): void {
 
 export function listAnalyses(): AnalysisSummary[] {
   const rows = db
-    .prepare(
-      'SELECT id, product_name, brand_name, product_category, compliance_status, issues_json, file_name, created_at, updated_at FROM analyses ORDER BY created_at DESC LIMIT 50'
-    )
+    .prepare(`
+      SELECT a.id, a.product_name, a.brand_name, a.product_category, a.compliance_status,
+             a.issues_json, a.file_name, a.file_mime, a.resubmission_json, a.created_at, a.updated_at,
+             (EXISTS(SELECT 1 FROM analysis_artwork_items ai WHERE ai.analysis_id = a.id)
+               OR EXISTS(SELECT 1 FROM analysis_artworks aw WHERE aw.analysis_id = a.id)) AS has_artwork
+      FROM analyses a
+      ORDER BY a.updated_at DESC
+      LIMIT 100
+    `)
     .all<
       Pick<
         AnalysisRow,
@@ -590,6 +633,9 @@ export function listAnalyses(): AnalysisSummary[] {
         | 'compliance_status'
         | 'issues_json'
         | 'file_name'
+        | 'file_mime'
+        | 'resubmission_json'
+        | 'has_artwork'
         | 'created_at'
         | 'updated_at'
       >
@@ -597,11 +643,18 @@ export function listAnalyses(): AnalysisSummary[] {
 
   return rows.map((r) => {
     let issuesCount = 0;
+    let criticalCount = 0;
     try {
       const parsed = JSON.parse(r.issues_json);
-      issuesCount = Array.isArray(parsed) ? parsed.length : 0;
+      if (Array.isArray(parsed)) {
+        issuesCount = parsed.length;
+        criticalCount = parsed.filter(
+          (i) => i && typeof i === 'object' && (i as { severity?: string }).severity === 'Critical'
+        ).length;
+      }
     } catch {
       issuesCount = 0;
+      criticalCount = 0;
     }
     return {
       id: r.id,
@@ -610,6 +663,10 @@ export function listAnalyses(): AnalysisSummary[] {
       product_category: r.product_category,
       compliance_status: r.compliance_status,
       issues_count: issuesCount,
+      critical_count: criticalCount,
+      has_resubmission: Boolean(r.resubmission_json && r.resubmission_json.trim().length > 2),
+      has_artwork: Boolean(r.has_artwork),
+      file_mime: r.file_mime || 'image/png',
       file_name: r.file_name,
       created_at: r.created_at,
       updated_at: r.updated_at,
@@ -722,10 +779,17 @@ export function getAllAnalysisArtworks(
 export function saveResubmissionCheck(
   analysisId: string,
   result: ResubmissionCheckResult,
-  revisedFile: { fileName: string; mimeType: string; data: Buffer }
+  revisedFilesInput:
+    | { fileName: string; mimeType: string; data: Buffer }
+    | Array<{ fileName: string; mimeType: string; data: Buffer }>
 ): ComplianceAnalysis | undefined {
   const existing = getAnalysisById(analysisId);
   if (!existing) return undefined;
+
+  const revisedFiles = Array.isArray(revisedFilesInput)
+    ? revisedFilesInput.slice(0, 4)
+    : [revisedFilesInput];
+  const primaryFile = revisedFiles[0];
 
   const now = new Date().toISOString();
   const mergedChecked = Array.from(
@@ -735,16 +799,36 @@ export function saveResubmissionCheck(
     ])
   ).sort((a, b) => a - b);
 
+  const enrichedResult: ResubmissionCheckResult = {
+    ...result,
+    has_revised_artwork: revisedFiles.length > 0 || Boolean(result.has_revised_artwork),
+    revised_artwork_count: revisedFiles.length,
+    revised_artwork_mimes: revisedFiles.map((f) => f.mimeType),
+  };
+
   const tx = db.transaction(() => {
-    db.prepare(`
-      INSERT INTO analysis_resubmission_artworks (analysis_id, file_name, mime_type, data, created_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(analysis_id) DO UPDATE SET
-        file_name = excluded.file_name,
-        mime_type = excluded.mime_type,
-        data = excluded.data,
-        created_at = excluded.created_at
-    `).run(analysisId, revisedFile.fileName, revisedFile.mimeType, revisedFile.data, now);
+    if (revisedFiles.length > 0 && primaryFile) {
+      db.prepare('DELETE FROM analysis_resubmission_artwork_items WHERE analysis_id = ?').run(
+        analysisId
+      );
+      const itemStmt = db.prepare(`
+        INSERT INTO analysis_resubmission_artwork_items (analysis_id, panel_index, file_name, mime_type, data, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      revisedFiles.forEach((f, idx) => {
+        itemStmt.run(analysisId, idx, f.fileName, f.mimeType, f.data, now);
+      });
+
+      db.prepare(`
+        INSERT INTO analysis_resubmission_artworks (analysis_id, file_name, mime_type, data, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(analysis_id) DO UPDATE SET
+          file_name = excluded.file_name,
+          mime_type = excluded.mime_type,
+          data = excluded.data,
+          created_at = excluded.created_at
+      `).run(analysisId, primaryFile.fileName, primaryFile.mimeType, primaryFile.data, now);
+    }
 
     db.prepare(`
       UPDATE analyses
@@ -752,7 +836,7 @@ export function saveResubmissionCheck(
           checked_corrections_json = ?,
           updated_at = ?
       WHERE id = ?
-    `).run(JSON.stringify(result), JSON.stringify(mergedChecked), now, analysisId);
+    `).run(JSON.stringify(enrichedResult), JSON.stringify(mergedChecked), now, analysisId);
   });
   tx();
 
@@ -760,11 +844,41 @@ export function saveResubmissionCheck(
 }
 
 export function getResubmissionArtwork(
-  analysisId: string
+  analysisId: string,
+  panelIndex = 0
 ): { mime_type: string; data: Buffer } | undefined {
-  return db
-    .prepare('SELECT mime_type, data FROM analysis_resubmission_artworks WHERE analysis_id = ?')
-    .get<{ mime_type: string; data: Buffer }>(analysisId);
+  const item = db
+    .prepare(
+      'SELECT mime_type, data FROM analysis_resubmission_artwork_items WHERE analysis_id = ? AND panel_index = ?'
+    )
+    .get<{ mime_type: string; data: Buffer }>(analysisId, panelIndex);
+  if (item) return item;
+  if (panelIndex === 0) {
+    return db
+      .prepare('SELECT mime_type, data FROM analysis_resubmission_artworks WHERE analysis_id = ?')
+      .get<{ mime_type: string; data: Buffer }>(analysisId);
+  }
+  return undefined;
+}
+
+export function getAllResubmissionArtworks(
+  analysisId: string
+): Array<{ fileName: string; mimeType: string; data: Buffer }> {
+  const items = db
+    .prepare(
+      'SELECT file_name, mime_type, data FROM analysis_resubmission_artwork_items WHERE analysis_id = ? ORDER BY panel_index ASC'
+    )
+    .all<{ file_name: string; mime_type: string; data: Buffer }>(analysisId);
+  if (items.length > 0) {
+    return items.map((r) => ({ fileName: r.file_name, mimeType: r.mime_type, data: r.data }));
+  }
+  const legacy = db
+    .prepare('SELECT file_name, mime_type, data FROM analysis_resubmission_artworks WHERE analysis_id = ?')
+    .get<{ file_name: string; mime_type: string; data: Buffer }>(analysisId);
+  if (legacy) {
+    return [{ fileName: legacy.file_name || 'revised-label', mimeType: legacy.mime_type, data: legacy.data }];
+  }
+  return [];
 }
 
 export function getAnalysisById(id: string): ComplianceAnalysis | undefined {
@@ -773,7 +887,8 @@ export function getAnalysisById(id: string): ComplianceAnalysis | undefined {
       SELECT a.*,
         (EXISTS(SELECT 1 FROM analysis_artwork_items ai WHERE ai.analysis_id = a.id)
           OR EXISTS(SELECT 1 FROM analysis_artworks aw WHERE aw.analysis_id = a.id)) AS has_artwork,
-        EXISTS(SELECT 1 FROM analysis_resubmission_artworks ra WHERE ra.analysis_id = a.id) AS has_revised_artwork
+        (EXISTS(SELECT 1 FROM analysis_resubmission_artwork_items rai WHERE rai.analysis_id = a.id)
+          OR EXISTS(SELECT 1 FROM analysis_resubmission_artworks ra WHERE ra.analysis_id = a.id)) AS has_revised_artwork
       FROM analyses a
       WHERE a.id = ?
     `)
@@ -785,7 +900,14 @@ export function getAnalysisById(id: string): ComplianceAnalysis | undefined {
     .all<{ mime_type: string }>(id)
     .map((r) => r.mime_type);
 
-  return hydrateAnalysis(row, itemMimes);
+  const revisedItemMimes = db
+    .prepare(
+      'SELECT mime_type FROM analysis_resubmission_artwork_items WHERE analysis_id = ? ORDER BY panel_index ASC'
+    )
+    .all<{ mime_type: string }>(id)
+    .map((r) => r.mime_type);
+
+  return hydrateAnalysis(row, itemMimes, revisedItemMimes);
 }
 
 export interface AnalysisPatchPayload {
@@ -891,7 +1013,7 @@ export function getPacificDateString(date: Date = new Date()): string {
   }).format(date);
 }
 
-function getNextPacificMidnightIso(now: Date = new Date()): string {
+export function getNextPacificMidnightIso(now: Date = new Date()): string {
   const todayPt = getPacificDateString(now);
   const baseMs = Math.floor(now.getTime() / 60_000) * 60_000;
   let lo = baseMs;

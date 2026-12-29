@@ -5,6 +5,7 @@ import type {
   ProductCategory,
   ResubmissionCheckResult,
 } from '../shared/types.ts';
+import { RESTRICTED_INGREDIENTS_PROMPT_NOTE } from '../shared/restrictedIngredients.ts';
 
 const LABEL_AUDIT_MODEL = 'gemini-4-hydrogen';
 const INGREDIENT_MODEL = 'gemini-3.1-flash-lite';
@@ -95,22 +96,40 @@ export async function analyzeProductLabel(params: {
 
   const multiPanelNote =
     params.files.length > 1
-      ? `\n6. Multi-Panel Cross-Check: ${params.files.length} packaging panels (e.g., front, back, side, or outer carton) were submitted together. Read across ALL panels as one unified product label, and verify consistency between inner and outer container declarations where visible (Regulation 2(2) and Regulation 7(1)).`
+      ? `\n7. Multi-Panel Cross-Check: ${params.files.length} packaging panels (e.g., front, back, side, or outer carton) were submitted together. Read across ALL panels as one unified product label, and verify consistency between inner and outer container declarations where visible (Regulation 2(2) and Regulation 7(1)).`
       : '';
 
-  const systemInstruction = `You are a senior NAFDAC (National Agency for Food and Drug Administration and Control, Nigeria) regulatory compliance officer.
-Your task is to carefully audit an uploaded ${params.category} product label (one or more packaging artwork images or PDFs) strictly against the verbatim Cosmetics Products Labelling Regulations, 2021 provided below.
+  const isHousehold = params.category === 'Household Products';
+
+  const householdProtocol = `You are a senior NAFDAC (National Agency for Food and Drug Administration and Control, Nigeria) Cosmetics & Household Products Division regulatory compliance officer.
+Your task is to audit an uploaded HOUSEHOLD / CHEMICAL PRODUCT label (e.g., detergent, disinfectant, bleach, dishwashing liquid, insecticide, air freshener, floor/surface cleaner, fabric softener, polish) strictly against NAFDAC Household & Chemical Product Labelling Standards and the statutory baseline principles in the reference Gazette provided below.
+
+STEP-BY-STEP HOUSEHOLD PRODUCTS AUDIT PROTOCOL:
+1. Core Identification & Manufacturer Particulars: Verify Product Name / clear Statement of Identity & intended household use (Regulation 4(1)), Brand/Trademark, complete Manufacturer/Packer Name & Full Physical Factory Location Address including street/plot, town/city, state, and country (Regulation 7(1) & Regulation 21), Metric Net Content (mL, L, g, kg per Regulation 6(1)), Batch/Lot Number (Regulation 8), Manufacturing & Expiry Dates (Regulation 9(1), non-preprinted per Regulation 9(2)), and NAFDAC Registration Number (Regulation 12).
+2. Active Chemical Composition & Concentration: Verify that active chemical ingredients (e.g., Sodium Hypochlorite % w/v, Benzalkonium Chloride, anionic/non-ionic surfactants, pyrethroids, solvents) and quantitative percentages or chemical class declarations are clearly listed in English (Regulation 5(1) & Regulation 3(12)).
+3. Mandatory Household Hazard Warnings & Child Safety (CRITICAL): Check for prominent hazard signal words / cautions ("KEEP OUT OF REACH OF CHILDREN", "DANGER", "CORROSIVE", "IRRITANT", "FLAMMABLE", "POISON", "HARMFUL IF SWALLOWED" as appropriate to product chemistry), First-Aid & Emergency Measures (eye flush, skin contact, ingestion/medical attention), and incompatible-mixing warnings (e.g., do not mix bleach with acids or ammonia) under Regulation 14(1). For pressurized aerosols/sprays, verify the mandatory Second Schedule pressurized metal container heat/puncture warning (> 50°C).
+4. Directions for Safe Use, Dilution, Storage & Disposal: Verify clear usage instructions and dilution ratios (Regulation 13), ventilation/protective handling cautions, safe storage away from food/feedstuffs/heat (Regulation 10), and container disposal instructions.
+5. Origin Consistency, Substantiation & Quality: Flag geographical origin mismatches between Brand Name and Manufacturer Address (Regulation 3(4) / Regulation 11(1)), unsubstantiated antimicrobial/germ-kill claims (e.g., "Kills 99.99% of all bacteria/viruses" without active disinfectant disclosure under Regulation 3(11)), spelling errors, missing °C symbols, or illegible low-contrast text (Regulation 3(1) & 3(2)).
+6. Pre-Registration Artwork Grace Rule & Citations: Do NOT flag a missing NAFDAC Reg No, Batch No, or Mfg/Expiry Dates IF a clearly designated blank placeholder box or line is visibly reserved on the artwork. For each issue, select the SINGLE closest statutory section from the allowed enum in regulation_cited, and return approximate box_2d [ymin, xmin, ymax, xmax] (0..1000) and panel_index (0-based) whenever the issue corresponds to a visible region on the label.${multiPanelNote}
+
+STATUTORY REFERENCE GAZETTE TEXT:
+${params.regulationsContext}`;
+
+  const cosmeticsProtocol = `You are a senior NAFDAC (National Agency for Food and Drug Administration and Control, Nigeria) regulatory compliance officer.
+Your task is to carefully audit an uploaded Cosmetics product label (one or more packaging artwork images or PDFs) strictly against the verbatim Cosmetics Products Labelling Regulations, 2021 provided below.
 
 STEP-BY-STEP AUDIT PROTOCOL:
 1. Extract Core Data: Identify the Brand Name, Product Name / statement of identity, complete Manufacturer Name & Full Location Address (including house/plot number, street, town/city, state, country per Regulation 21), Net Content (metric), Batch/Lot Number, Manufacturing & Expiry Dates, NAFDAC Registration Number (or blank placeholder), Storage Conditions, Directions for Use, Warnings/Cautions, Claims, and full Ingredients List.
 2. Cross-Reference Geographical Origin (CRITICAL): Compare any city, country, or geographical references in the Brand or Product Name (e.g., "London", "Paris", "Swiss", "USA", "Korean") against the actual Manufacturer Address. If they conflict, flag this as a Critical misleading-origin issue under Regulation 3(4) or Regulation 11(1).
-3. Eagle-Eye Quality & Special Product Checks: Flag spelling errors (e.g., "Inflamable" instead of "Flammable"), missing unit/degree symbols (°C), non-metric units, contradictory text, illegible low-contrast text, unsubstantiated claims (Regulation 3(11)), pre-printed batch/date markings (Regulation 9(2)), hypersensitivity allergens (Regulation 5(9)), pharmaceutically active ingredients (Regulation 5(8)), and Second Schedule mandatory warnings for hair dyes (para-phenylenediamines), genital use products, pressurized metal containers/aerosols, or foaming detergent bath products, as well as Regulation 15 rules for soap.
-4. Pre-Registration Artwork Grace Rule: Do NOT flag a missing NAFDAC Reg No, Batch No, or Manufacturing/Expiry Dates IF a clearly designated blank placeholder box or line (e.g., "NAFDAC Reg. No.: ______", "Batch No.:", "EXP:") is visibly reserved on the artwork for new product registration.
-5. Exact Verbatim Citations: For each issue, select the SINGLE most directly applicable section from the allowed enum in regulation_cited. Use Regulation 7(1) for missing or incomplete manufacturer/packer name or location address (including omitted country like Nigeria); use Regulation 7(3) ONLY when a product undergoes further processing in a second country. Keep issue descriptions clean and specific without repeating section numbers inside the description text.
-6. Visual Pinpoint Bounding Boxes: Whenever an issue relates to a visible element on the label image (such as a misleading brand name, unsubstantiated claim, incomplete address block, ingredient entry, or typo), return its approximate bounding box in box_2d as [ymin, xmin, ymax, xmax] scaled from 0 to 1000, along with panel_index (0 for the first image). Leave box_2d omitted only when an item is completely absent from the label.${multiPanelNote}
+3. ${RESTRICTED_INGREDIENTS_PROMPT_NOTE}
+4. Eagle-Eye Quality & Special Product Checks: Flag spelling errors (e.g., "Inflamable" instead of "Flammable"), missing unit/degree symbols (°C), non-metric units, contradictory text, illegible low-contrast text, unsubstantiated medicinal/whitening claims (Regulation 3(11)), pre-printed batch/date markings (Regulation 9(2)), hypersensitivity allergens (Regulation 5(9)), pharmaceutically active ingredients (Regulation 5(8)), and Second Schedule mandatory warnings for hair dyes (para-phenylenediamines), genital use products, pressurized metal containers/aerosols, or foaming detergent bath products, as well as Regulation 15 rules for soap.
+5. Pre-Registration Artwork Grace Rule: Do NOT flag a missing NAFDAC Reg No, Batch No, or Manufacturing/Expiry Dates IF a clearly designated blank placeholder box or line (e.g., "NAFDAC Reg. No.: ______", "Batch No.:", "EXP:") is visibly reserved on the artwork for new product registration.
+6. Exact Verbatim Citations & Visual Pinpoints: For each issue, select the SINGLE most directly applicable section from the allowed enum in regulation_cited. Use Regulation 7(1) for missing or incomplete manufacturer/packer name or location address (including omitted country like Nigeria); use Regulation 7(3) ONLY when a product undergoes further processing in a second country. Keep issue descriptions clean and specific without repeating section numbers inside the description text. Whenever an issue relates to a visible element on the label image, return its approximate bounding box in box_2d as [ymin, xmin, ymax, xmax] scaled from 0 to 1000, along with panel_index (0 for the first image). Leave box_2d omitted only when an item is completely absent from the label.${multiPanelNote}
 
 OFFICIAL VERBATIM REGULATIONS TEXT:
 ${params.regulationsContext}`;
+
+  const systemInstruction = isHousehold ? householdProtocol : cosmeticsProtocol;
 
   const fileParts = params.files.map((f) => ({
     inlineData: {
@@ -285,12 +304,17 @@ export async function compareResubmissionArtwork(params: {
     .map((c, idx) => `${idx}: ${c}`)
     .join('\n');
 
-  const systemInstruction = `You are a senior NAFDAC regulatory officer verifying a company's REVISED cosmetic/household product label artwork against previously issued compliance findings under the Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79 of 2021).
+  const categoryRuleContext =
+    params.category === 'Household Products'
+      ? 'NAFDAC Household & Chemical Product Labelling Standards (including active chemical composition, "Keep out of reach of children", hazard/first-aid warnings, safe dilution/disposal, and statutory particulars)'
+      : `Cosmetics Products Labelling Regulations, 2021 (S.I. No. 79 of 2021) — including strict screening for prohibited cosmetic actives (mercury, corticosteroids, tretinoin, chloroform, bithionol, unauthorized hydroquinone)`;
+
+  const systemInstruction = `You are a senior NAFDAC regulatory officer verifying a company's REVISED ${params.category} product label artwork against previously issued compliance findings under ${categoryRuleContext}.
 
 VERIFICATION PROTOCOL:
-1. Check every single original finding (indexed 0..N-1) carefully against the REVISED label artwork.
+1. Check every single original finding (indexed 0..N-1) carefully across ALL submitted REVISED label artwork panels.
 2. Mark each original finding strictly as "Resolved", "Partially Resolved", or "Unresolved", citing concise visual evidence read directly from the revised artwork.
-3. Also check if the revised artwork accidentally introduced any NEW regulatory deficiency (e.g., new typo, removed mandatory warning, or new unsubstantiated claim) and list it in new_issues using exact verbatim section numbers from the allowed enum.
+3. Also check if the revised artwork accidentally introduced any NEW regulatory deficiency (e.g., new typo, removed mandatory warning, prohibited ingredient, or new unsubstantiated claim) and list it in new_issues using exact verbatim section numbers from the allowed enum.
 4. Return resolved_correction_indices listing the 0-based indices of original suggested corrections that are now clearly satisfied on the revised artwork.
 5. Set overall_verdict to "Ready for Approval" ONLY if every original finding is Resolved AND there are zero Critical or Major new issues.
 
@@ -300,7 +324,7 @@ ${params.regulationsContext}`;
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
   if (params.originalFiles.length > 0) {
     parts.push({ text: 'ORIGINAL SUBMITTED ARTWORK (BEFORE):' });
-    for (const f of params.originalFiles.slice(0, 2)) {
+    for (const f of params.originalFiles.slice(0, 4)) {
       parts.push({ inlineData: { mimeType: f.mimeType, data: f.buffer.toString('base64') } });
     }
   }
@@ -309,7 +333,7 @@ ${params.regulationsContext}`;
     parts.push({ inlineData: { mimeType: f.mimeType, data: f.buffer.toString('base64') } });
   }
   parts.push({
-    text: `Product: ${params.productName}\n\nORIGINAL FINDINGS TO VERIFY:\n${issuesSummary || 'None'}\n\nORIGINAL SUGGESTED CORRECTIONS:\n${correctionsSummary || 'None'}\n\nCompare the revised artwork against every original finding and return your structured verification report.`,
+    text: `Product: ${params.productName}\nCategory: ${params.category}\n\nORIGINAL FINDINGS TO VERIFY:\n${issuesSummary || 'None'}\n\nORIGINAL SUGGESTED CORRECTIONS:\n${correctionsSummary || 'None'}\n\nCompare the revised artwork against every original finding and return your structured verification report.`,
   });
 
   const response = await withRetry(async () => {
@@ -404,7 +428,7 @@ export async function explainIngredient(
   const response = await withRetry(async () => {
     const res = await ai.models.generateContent({
       model: INGREDIENT_MODEL,
-      contents: `Briefly explain in 2 concise sentences what the ingredient "${ingredient}" does in cosmetics, household, or food products, and note any standard regulatory or safety precaution (e.g. NAFDAC limits, allergen, or skin sensitivity) if applicable.`,
+      contents: `Briefly explain in 2 concise sentences what the ingredient "${ingredient}" does in cosmetics or household products, and note any standard regulatory or safety precaution (e.g. NAFDAC limits, allergen, or skin sensitivity) if applicable.`,
       config: {
         systemInstruction:
           'You are a NAFDAC regulatory toxicologist. Provide clear, factual, plain-text explanations without markdown formatting.',

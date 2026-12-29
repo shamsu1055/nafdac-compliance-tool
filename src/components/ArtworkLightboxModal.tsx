@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
@@ -12,6 +12,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { ComplianceIssue } from '../../shared/types.ts';
+import { usePdfPreviewImage } from '../utils/pdfRender.ts';
 
 export interface ArtworkPanelItem {
   src: string;
@@ -64,7 +65,13 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
   );
   const currentPanel = effectivePanels[panelIdx] || effectivePanels[0];
   const currentPanelNumber = currentPanel.panelIndex ?? panelIdx;
-  const isPdf = currentPanel.mimeType === 'application/pdf';
+  const isRawPdf = currentPanel.mimeType === 'application/pdf';
+  const { resolvedImageUrl: displayImageUrl, isPdfRendering } = usePdfPreviewImage(
+    currentPanel.src,
+    currentPanel.mimeType
+  );
+  const isInteractiveImage = Boolean(displayImageUrl);
+
   const [zoom, setZoom] = useState<number>(1);
   const [rotation, setRotation] = useState<number>(0);
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -72,6 +79,9 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
   const [dragOrigin, setDragOrigin] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [showPins, setShowPins] = useState<boolean>(initialShowPins);
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(activeIssueId);
+
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   const panelIssues = useMemo(
     () =>
@@ -94,6 +104,81 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
     onSelectIssue?.(issueId);
   };
 
+  /**
+   * Softly clamps pan offset so zoomed artwork stays reachable inside the
+   * inspection viewport while allowing full corner inspection (even when rotated).
+   */
+  const clampOffset = useCallback(
+    (nextX: number, nextY: number, nextZoom: number, nextRot: number): { x: number; y: number } => {
+      if (nextZoom <= 1) return { x: 0, y: 0 };
+      const canvasEl = canvasRef.current;
+      const imgEl = imgRef.current;
+      if (!canvasEl || !imgEl) {
+        const fallback = 420 * (nextZoom - 1);
+        return {
+          x: Math.max(-fallback, Math.min(fallback, nextX)),
+          y: Math.max(-fallback, Math.min(fallback, nextY)),
+        };
+      }
+
+      const vw = canvasEl.clientWidth;
+      const vh = canvasEl.clientHeight;
+      const baseW = imgEl.offsetWidth || vw * 0.6;
+      const baseH = imgEl.offsetHeight || vh * 0.6;
+      const isQuarterTurn = nextRot % 180 !== 0;
+      const scaledW = (isQuarterTurn ? baseH : baseW) * nextZoom;
+      const scaledH = (isQuarterTurn ? baseW : baseH) * nextZoom;
+
+      const maxX = Math.max(80, (scaledW - vw) / 2 + 120);
+      const maxY = Math.max(80, (scaledH - vh) / 2 + 120);
+
+      return {
+        x: Math.max(-maxX, Math.min(maxX, nextX)),
+        y: Math.max(-maxY, Math.min(maxY, nextY)),
+      };
+    },
+    []
+  );
+
+  /**
+   * Zooms anchored smoothly around a specific viewport point (cursor position)
+   * or around the center if no pointer coordinates are provided.
+   */
+  const zoomToLevel = useCallback(
+    (targetZoom: number, clientX?: number, clientY?: number) => {
+      const clampedZoom = Math.max(
+        ZOOM_STEPS[0],
+        Math.min(ZOOM_STEPS[ZOOM_STEPS.length - 1], targetZoom)
+      );
+      setZoom((prevZoom) => {
+        if (clampedZoom === prevZoom) return prevZoom;
+        if (clampedZoom <= 1) {
+          setOffset({ x: 0, y: 0 });
+          return 1;
+        }
+        const canvasEl = canvasRef.current;
+        if (canvasEl && typeof clientX === 'number' && typeof clientY === 'number') {
+          const rect = canvasEl.getBoundingClientRect();
+          const cx = clientX - (rect.left + rect.width / 2);
+          const cy = clientY - (rect.top + rect.height / 2);
+          const ratio = clampedZoom / prevZoom;
+          setOffset((prev) =>
+            clampOffset(
+              cx - (cx - prev.x) * ratio,
+              cy - (cy - prev.y) * ratio,
+              clampedZoom,
+              rotation
+            )
+          );
+        } else {
+          setOffset((prev) => clampOffset(prev.x, prev.y, clampedZoom, rotation));
+        }
+        return clampedZoom;
+      });
+    },
+    [clampOffset, rotation]
+  );
+
   const switchPanel = (nextIdx: number) => {
     setPanelIdx(nextIdx);
     setZoom(1);
@@ -101,26 +186,28 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
     setOffset({ x: 0, y: 0 });
   };
 
-  const handleZoomIn = () => {
-    setZoom((z) => {
-      const next = ZOOM_STEPS.find((step) => step > z);
-      return next ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
-    });
+  const handleZoomIn = (clientX?: number, clientY?: number) => {
+    const next = ZOOM_STEPS.find((step) => step > zoom) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
+    zoomToLevel(next, clientX, clientY);
   };
 
-  const handleZoomOut = () => {
-    setZoom((z) => {
-      const prev = [...ZOOM_STEPS].reverse().find((step) => step < z);
-      const nextZoom = prev ?? ZOOM_STEPS[0];
-      if (nextZoom === 1) setOffset({ x: 0, y: 0 });
-      return nextZoom;
-    });
+  const handleZoomOut = (clientX?: number, clientY?: number) => {
+    const prev = [...ZOOM_STEPS].reverse().find((step) => step < zoom) ?? ZOOM_STEPS[0];
+    zoomToLevel(prev, clientX, clientY);
   };
 
   const handleReset = () => {
     setZoom(1);
     setRotation(0);
     setOffset({ x: 0, y: 0 });
+  };
+
+  const handleRotate = () => {
+    setRotation((rot) => {
+      const nextRot = (rot + 90) % 360;
+      setOffset((prev) => clampOffset(prev.x, prev.y, zoom, nextRot));
+      return nextRot;
+    });
   };
 
   useEffect(() => {
@@ -135,19 +222,19 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
       } else if (effectivePanels.length > 1 && e.key === 'ArrowRight') {
         e.preventDefault();
         switchPanel((panelIdx + 1) % effectivePanels.length);
-      } else if (!isPdf && (e.key === '+' || e.key === '=')) {
+      } else if (isInteractiveImage && (e.key === '+' || e.key === '=')) {
         e.preventDefault();
         handleZoomIn();
-      } else if (!isPdf && e.key === '-') {
+      } else if (isInteractiveImage && e.key === '-') {
         e.preventDefault();
         handleZoomOut();
-      } else if (!isPdf && (e.key === 'r' || e.key === 'R')) {
+      } else if (isInteractiveImage && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault();
-        setRotation((rot) => (rot + 90) % 360);
-      } else if (!isPdf && panelIssues.length > 0 && (e.key === 'p' || e.key === 'P')) {
+        handleRotate();
+      } else if (isInteractiveImage && panelIssues.length > 0 && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
         setShowPins((v) => !v);
-      } else if (!isPdf && e.key === '0') {
+      } else if (isInteractiveImage && e.key === '0') {
         e.preventDefault();
         handleReset();
       }
@@ -157,10 +244,10 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isPdf, onClose, panelIdx, effectivePanels.length, panelIssues.length]);
+  }, [isInteractiveImage, onClose, panelIdx, effectivePanels.length, panelIssues.length, zoom, rotation]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isPdf || zoom <= 1) return;
+    if (!isInteractiveImage || zoom <= 1) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging(true);
     setDragOrigin({ x: e.clientX - offset.x, y: e.clientY - offset.y });
@@ -168,25 +255,26 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDragging) return;
-    setOffset({
-      x: e.clientX - dragOrigin.x,
-      y: e.clientY - dragOrigin.y,
-    });
+    setOffset(
+      clampOffset(e.clientX - dragOrigin.x, e.clientY - dragOrigin.y, zoom, rotation)
+    );
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDragging) return;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     setIsDragging(false);
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (isPdf) return;
+    if (!isInteractiveImage) return;
     e.preventDefault();
     if (e.deltaY < 0) {
-      handleZoomIn();
+      handleZoomIn(e.clientX, e.clientY);
     } else {
-      handleZoomOut();
+      handleZoomOut(e.clientX, e.clientY);
     }
   };
 
@@ -209,8 +297,8 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
             {effectivePanels.length > 1
               ? `Panel ${panelIdx + 1} of ${effectivePanels.length} · ${currentPanel.label}`
               : fileName || 'Submitted label artwork'}
-            {!isPdf &&
-              ` · Scroll or +/- to zoom · Drag to pan · R to rotate${
+            {isInteractiveImage &&
+              ` · Scroll or double-click to zoom to cursor · Drag to pan · R to rotate${
                 panelIssues.length > 0 ? ' · P to toggle pins' : ''
               }`}
           </p>
@@ -240,7 +328,8 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
               </button>
             </div>
           )}
-          {!isPdf ? (
+
+          {isInteractiveImage && (
             <>
               {panelIssues.length > 0 && (
                 <button
@@ -262,7 +351,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
               <div className="inline-flex items-center rounded-lg bg-[#0E1E18] border border-[#1F382E] p-1">
                 <button
                   type="button"
-                  onClick={handleZoomOut}
+                  onClick={() => handleZoomOut()}
                   disabled={zoom <= ZOOM_STEPS[0]}
                   aria-label="Zoom out"
                   title="Zoom out (-)"
@@ -275,7 +364,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={handleZoomIn}
+                  onClick={() => handleZoomIn()}
                   disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
                   aria-label="Zoom in"
                   title="Zoom in (+)"
@@ -287,7 +376,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => setRotation((rot) => (rot + 90) % 360)}
+                onClick={handleRotate}
                 title="Rotate 90 degrees clockwise (R)"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0E1E18] border border-[#1F382E] hover:border-[#2F5244] type-sm font-medium text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
               >
@@ -307,7 +396,9 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                 </button>
               )}
             </>
-          ) : (
+          )}
+
+          {isRawPdf && (
             <a
               href={currentPanel.src}
               download={fileName || 'label-artwork.pdf'}
@@ -332,6 +423,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
 
       {/* Inspection Canvas */}
       <div
+        ref={canvasRef}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -341,20 +433,24 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
           if (e.target === e.currentTarget) onClose();
         }}
         className={`relative flex-1 overflow-hidden flex items-center justify-center p-4 sm:p-8 select-none ${
-          !isPdf && zoom > 1
+          isInteractiveImage && zoom > 1
             ? isDragging
               ? 'cursor-grabbing'
               : 'cursor-grab'
             : 'cursor-default'
         }`}
       >
-        {isPdf ? (
+        {isPdfRendering ? (
+          <div className="text-[#C6D4CD] type-body animate-pulse">
+            Rendering high-resolution PDF proof…
+          </div>
+        ) : !displayImageUrl && isRawPdf ? (
           <iframe
             src={currentPanel.src}
             title={`PDF label proof for ${productName}`}
             className="w-full max-w-5xl h-full rounded-xl bg-white border border-[#1F382E]"
           />
-        ) : (
+        ) : displayImageUrl ? (
           <div
             style={{
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom}) rotate(${rotation}deg)`,
@@ -364,13 +460,14 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
             }`}
           >
             <img
-              src={currentPanel.src}
+              ref={imgRef}
+              src={displayImageUrl}
               alt={`Zoomed label artwork for ${productName}`}
               referrerPolicy="no-referrer"
               draggable={false}
-              onDoubleClick={() => {
+              onDoubleClick={(e) => {
                 if (zoom === 1) {
-                  setZoom(2);
+                  zoomToLevel(2, e.clientX, e.clientY);
                 } else {
                   handleReset();
                 }
@@ -420,10 +517,10 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                 );
               })}
           </div>
-        )}
+        ) : null}
 
         {/* Selected Finding Inspector Pill inside Lightbox */}
-        {!isPdf && showPins && selectedIssueEntry && (
+        {isInteractiveImage && showPins && selectedIssueEntry && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
