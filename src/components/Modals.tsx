@@ -510,17 +510,17 @@ export const CloudSyncSetupModal: React.FC<CloudSyncSetupModalProps> = ({
     {
       n: '1',
       title: 'Vetting dossiers & regulatory findings',
-      body: 'Every label inspection, detected ingredient list, NAFDAC citation, and compliance directive stays synced in real time across your devices.',
+      body: 'Every label inspection, detected ingredient list, NAFDAC citation, and compliance directive stays synced privately to your account across devices.',
     },
     {
       n: '2',
-      title: 'Officer notes, checklists & resubmission verdicts',
-      body: 'Internal reviewing officer remarks, checked-off revision checklists, and resubmission diff outcomes persist automatically even across server restarts.',
+      title: 'Uploaded label artwork & re-submission proofs',
+      body: 'Front, back, side, carton, and revised packaging images or PDFs are saved inside this app’s private cloud archive—never mixed into your personal Google Drive.',
     },
     {
       n: '3',
-      title: 'Gazette bookmarks & studio theme',
-      body: 'Your pinned 2021 Cosmetics Labelling Regulation clauses and Mint / Dark studio preference follow your Google account.',
+      title: 'Officer notes, checklists & Gazette bookmarks',
+      body: 'Internal reviewing remarks, verified revision checklists, pinned 2021 regulation clauses, and studio theme follow your Google sign-in.',
     },
   ];
 
@@ -533,8 +533,8 @@ export const CloudSyncSetupModal: React.FC<CloudSyncSetupModalProps> = ({
 
   return (
     <ModalShell
-      title="Firebase Cloud Sync"
-      subtitle="Google Sign-In · Real-time cross-device archive sync"
+      title="Google Cloud Sync"
+      subtitle="Google Sign-In · Private dossier & label artwork archive"
       serifTitle
       maxWidthClass="max-w-xl"
       onClose={onClose}
@@ -620,10 +620,10 @@ export const CloudSyncSetupModal: React.FC<CloudSyncSetupModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[var(--accent-tint)]/55 border border-[var(--accent-primary)]/25">
             <div className="min-w-0">
               <p className="type-sm font-semibold text-[var(--ink-primary)]">
-                Private per-officer Firestore archive
+                Private per-officer cloud archive
               </p>
               <p className="text-[12.5px] text-[var(--ink-secondary)] mt-0.5">
-                Only your verified Google account can read or modify your synced dossiers.
+                Only your verified Google account can read or modify your synced dossiers and label artwork.
               </p>
             </div>
             <button
@@ -643,7 +643,7 @@ export const CloudSyncSetupModal: React.FC<CloudSyncSetupModalProps> = ({
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[var(--surface-page)] border border-[var(--border-subtle)]">
             <div className="text-[12.5px] text-[var(--ink-muted)] truncate">
-              Firebase project: <span className="font-mono text-[var(--ink-secondary)]">{projectId}</span>
+              Cloud workspace: <span className="font-mono text-[var(--ink-secondary)]">{projectId}</span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -685,7 +685,7 @@ export const CloudSyncSetupModal: React.FC<CloudSyncSetupModalProps> = ({
         </ol>
 
         <p className="text-[12px] leading-[1.5] text-[var(--ink-muted)]">
-          Note: To stay fast and within Firestore document size limits, structured compliance reports, citations, notes, and checklists sync to Firebase while full-resolution raw packaging image files remain on the local server.
+          Your uploaded label images, PDFs, and compliance reports are stored exclusively in this app’s private Google Cloud workspace—completely separate from your personal Google Drive storage.
         </p>
 
         <div className="flex items-center justify-end pt-2 border-t border-[var(--border-subtle)]">

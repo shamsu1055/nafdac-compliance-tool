@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   ExternalLink,
   RotateCcw,
   RotateCw,
@@ -10,11 +11,18 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { ComplianceIssue } from '../../shared/types.ts';
 
 export interface ArtworkPanelItem {
   src: string;
   mimeType: string;
   label: string;
+  panelIndex?: number;
+}
+
+export interface IndexedLightboxIssue {
+  issue: ComplianceIssue;
+  originalIndex: number;
 }
 
 interface ArtworkLightboxModalProps {
@@ -24,6 +32,10 @@ interface ArtworkLightboxModalProps {
   productName: string;
   panels?: ArtworkPanelItem[];
   initialPanelIndex?: number;
+  issues?: IndexedLightboxIssue[];
+  initialShowPins?: boolean;
+  activeIssueId?: string | null;
+  onSelectIssue?: (issueId: string | null) => void;
   onClose: () => void;
 }
 
@@ -36,23 +48,51 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
   productName,
   panels,
   initialPanelIndex = 0,
+  issues = [],
+  initialShowPins = true,
+  activeIssueId = null,
+  onSelectIssue,
   onClose,
 }) => {
   const effectivePanels: ArtworkPanelItem[] =
     panels && panels.length > 0
       ? panels
-      : [{ src, mimeType, label: fileName || 'Panel 1' }];
+      : [{ src, mimeType, label: fileName || 'Panel 1', panelIndex: 0 }];
 
   const [panelIdx, setPanelIdx] = useState<number>(
     Math.min(Math.max(0, initialPanelIndex), effectivePanels.length - 1)
   );
   const currentPanel = effectivePanels[panelIdx] || effectivePanels[0];
+  const currentPanelNumber = currentPanel.panelIndex ?? panelIdx;
   const isPdf = currentPanel.mimeType === 'application/pdf';
   const [zoom, setZoom] = useState<number>(1);
   const [rotation, setRotation] = useState<number>(0);
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragOrigin, setDragOrigin] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [showPins, setShowPins] = useState<boolean>(initialShowPins);
+  const [selectedIssueId, setSelectedIssueId] = useState<string | null>(activeIssueId);
+
+  const panelIssues = useMemo(
+    () =>
+      issues.filter(
+        ({ issue }) =>
+          Array.isArray(issue.box_2d) &&
+          issue.box_2d.length === 4 &&
+          (issue.panel_index ?? 0) === currentPanelNumber
+      ),
+    [issues, currentPanelNumber]
+  );
+
+  const selectedIssueEntry = useMemo(
+    () => panelIssues.find(({ issue }) => issue.id === selectedIssueId) || null,
+    [panelIssues, selectedIssueId]
+  );
+
+  const handleSelectIssue = (issueId: string | null) => {
+    setSelectedIssueId(issueId);
+    onSelectIssue?.(issueId);
+  };
 
   const switchPanel = (nextIdx: number) => {
     setPanelIdx(nextIdx);
@@ -104,6 +144,9 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
       } else if (!isPdf && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault();
         setRotation((rot) => (rot + 90) % 360);
+      } else if (!isPdf && panelIssues.length > 0 && (e.key === 'p' || e.key === 'P')) {
+        e.preventDefault();
+        setShowPins((v) => !v);
       } else if (!isPdf && e.key === '0') {
         e.preventDefault();
         handleReset();
@@ -114,7 +157,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isPdf, onClose, panelIdx, effectivePanels.length]);
+  }, [isPdf, onClose, panelIdx, effectivePanels.length, panelIssues.length]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isPdf || zoom <= 1) return;
@@ -147,6 +190,8 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
     }
   };
 
+  const badgeCounterScale = 1 / Math.sqrt(zoom);
+
   const modalNode = (
     <div
       className="fixed inset-0 z-[100] flex flex-col bg-[#06100C]/95 backdrop-blur-sm no-print modal-backdrop-in"
@@ -164,18 +209,21 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
             {effectivePanels.length > 1
               ? `Panel ${panelIdx + 1} of ${effectivePanels.length} · ${currentPanel.label}`
               : fileName || 'Submitted label artwork'}
-            {!isPdf && ' · Scroll or use +/- to zoom · Drag to pan · Press R to rotate'}
+            {!isPdf &&
+              ` · Scroll or +/- to zoom · Drag to pan · R to rotate${
+                panelIssues.length > 0 ? ' · P to toggle pins' : ''
+              }`}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {effectivePanels.length > 1 && (
             <div className="inline-flex items-center rounded-lg bg-[#0E1E18] border border-[#1F382E] p-1">
               <button
                 type="button"
                 onClick={() => switchPanel((panelIdx - 1 + effectivePanels.length) % effectivePanels.length)}
                 aria-label="Previous panel"
-                className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors"
+                className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -186,7 +234,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                 type="button"
                 onClick={() => switchPanel((panelIdx + 1) % effectivePanels.length)}
                 aria-label="Next panel"
-                className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors"
+                className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -194,6 +242,23 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
           )}
           {!isPdf ? (
             <>
+              {panelIssues.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowPins((v) => !v)}
+                  aria-pressed={showPins}
+                  title={showPins ? 'Hide issue pinpoint highlights (P)' : 'Show issue pinpoint highlights (P)'}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border type-sm font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7] ${
+                    showPins
+                      ? 'bg-[#D95D1E]/22 border-[#D95D1E]/65 text-[#FBD0B8] hover:bg-[#D95D1E]/30'
+                      : 'bg-[#0E1E18] border-[#1F382E] text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921]'
+                  }`}
+                >
+                  <Crosshair className="w-4 h-4" />
+                  <span>Pins ({panelIssues.length})</span>
+                </button>
+              )}
+
               <div className="inline-flex items-center rounded-lg bg-[#0E1E18] border border-[#1F382E] p-1">
                 <button
                   type="button"
@@ -201,7 +266,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                   disabled={zoom <= ZOOM_STEPS[0]}
                   aria-label="Zoom out"
                   title="Zoom out (-)"
-                  className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
+                  className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
                 >
                   <ZoomOut className="w-4 h-4" />
                 </button>
@@ -214,7 +279,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                   disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
                   aria-label="Zoom in"
                   title="Zoom in (+)"
-                  className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
+                  className="p-1.5 rounded-md text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] disabled:opacity-35 disabled:pointer-events-none transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
                 >
                   <ZoomIn className="w-4 h-4" />
                 </button>
@@ -224,7 +289,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                 type="button"
                 onClick={() => setRotation((rot) => (rot + 90) % 360)}
                 title="Rotate 90 degrees clockwise (R)"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0E1E18] border border-[#1F382E] hover:border-[#2F5244] type-sm font-medium text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0E1E18] border border-[#1F382E] hover:border-[#2F5244] type-sm font-medium text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
               >
                 <RotateCw className="w-4 h-4" />
                 <span className="hidden sm:inline">Rotate</span>
@@ -235,7 +300,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
                   type="button"
                   onClick={handleReset}
                   title="Reset view (0)"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0E1E18] border border-[#1F382E] hover:border-[#2F5244] type-sm font-medium text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0E1E18] border border-[#1F382E] hover:border-[#2F5244] type-sm font-medium text-[#C6D4CD] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span className="hidden sm:inline">Reset</span>
@@ -257,7 +322,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close artwork viewer"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F2EFE8] text-[#081410] hover:bg-white type-sm font-semibold transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F2EFE8] text-[#081410] hover:bg-white type-sm font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6EE7B7]"
           >
             <X className="w-4 h-4" />
             <span>Close</span>
@@ -275,7 +340,7 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        className={`flex-1 overflow-hidden flex items-center justify-center p-4 sm:p-8 select-none ${
+        className={`relative flex-1 overflow-hidden flex items-center justify-center p-4 sm:p-8 select-none ${
           !isPdf && zoom > 1
             ? isDragging
               ? 'cursor-grabbing'
@@ -290,23 +355,108 @@ export const ArtworkLightboxModal: React.FC<ArtworkLightboxModalProps> = ({
             className="w-full max-w-5xl h-full rounded-xl bg-white border border-[#1F382E]"
           />
         ) : (
-          <img
-            src={currentPanel.src}
-            alt={`Zoomed label artwork for ${productName}`}
-            referrerPolicy="no-referrer"
-            draggable={false}
-            onDoubleClick={() => {
-              if (zoom === 1) {
-                setZoom(2);
-              } else {
-                handleReset();
-              }
-            }}
+          <div
             style={{
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom}) rotate(${rotation}deg)`,
             }}
-            className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg border border-[#1F382E]/80 shadow-2xl transition-transform duration-150 ease-[var(--ease-snappy)]"
-          />
+            className={`relative inline-block leading-none ${
+              isDragging ? '' : 'transition-transform duration-150 ease-[var(--ease-snappy)]'
+            }`}
+          >
+            <img
+              src={currentPanel.src}
+              alt={`Zoomed label artwork for ${productName}`}
+              referrerPolicy="no-referrer"
+              draggable={false}
+              onDoubleClick={() => {
+                if (zoom === 1) {
+                  setZoom(2);
+                } else {
+                  handleReset();
+                }
+              }}
+              className="block max-h-[80vh] max-w-[92vw] object-contain rounded-lg border border-[#1F382E]/80 shadow-2xl"
+            />
+
+            {/* Pixel-Locked Pinpoint Highlights (zoom, pan, and rotate with the artwork) */}
+            {showPins &&
+              panelIssues.map(({ issue, originalIndex }) => {
+                const [ymin, xmin, ymax, xmax] = issue.box_2d!;
+                const isSelected = selectedIssueId === issue.id;
+                const pinNum = String(originalIndex + 1).padStart(2, '0');
+                return (
+                  <button
+                    key={issue.id}
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelectIssue(isSelected ? null : issue.id);
+                    }}
+                    title={`Finding ${pinNum} (${issue.regulation_cited}): ${issue.description}`}
+                    style={{
+                      top: `${ymin / 10}%`,
+                      left: `${xmin / 10}%`,
+                      height: `${Math.max(4, (ymax - ymin) / 10)}%`,
+                      width: `${Math.max(4, (xmax - xmin) / 10)}%`,
+                      borderWidth: `${Math.max(1, 2 / Math.sqrt(zoom))}px`,
+                    }}
+                    className={`absolute rounded-md transition-colors duration-150 cursor-pointer ${
+                      isSelected
+                        ? 'border-[#D95D1E] bg-[#D95D1E]/22 ring-2 ring-[#D95D1E]/65 pinpoint-active-pulse z-20'
+                        : 'border-[#D95D1E]/85 bg-[#D95D1E]/10 hover:bg-[#D95D1E]/20 z-10'
+                    }`}
+                  >
+                    <span
+                      style={{
+                        transform: `scale(${badgeCounterScale}) rotate(${-rotation}deg)`,
+                        transformOrigin: 'top left',
+                      }}
+                      className="absolute -top-3 -left-2.5 px-1.5 py-0.5 rounded-full bg-[#D95D1E] text-white text-[11px] font-bold leading-none shadow-md"
+                    >
+                      {pinNum}
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        )}
+
+        {/* Selected Finding Inspector Pill inside Lightbox */}
+        {!isPdf && showPins && selectedIssueEntry && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-4 inset-x-4 sm:inset-x-auto sm:max-w-2xl z-30 mx-auto rounded-2xl bg-[#081410]/95 border border-[#2A4B3D] px-4 py-3.5 text-[#F2EFE8] shadow-2xl backdrop-blur-md flex items-start gap-3.5"
+          >
+            <span className="px-2 py-0.5 rounded-full bg-[#D95D1E] text-white text-[12px] font-bold tabular-nums shrink-0 mt-0.5">
+              {String(selectedIssueEntry.originalIndex + 1).padStart(2, '0')}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                <span className="font-semibold text-[#FBD0B8]">
+                  {selectedIssueEntry.issue.severity}
+                </span>
+                <span className="text-[#567367]" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-semibold text-[#8EE0B7]">
+                  {selectedIssueEntry.issue.regulation_cited}
+                </span>
+              </div>
+              <p className="mt-1 text-[13.5px] leading-snug text-[#E8F1EC]">
+                {selectedIssueEntry.issue.description}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSelectIssue(null)}
+              aria-label="Dismiss finding details"
+              className="p-1.5 rounded-lg text-[#8EA69B] hover:text-[#F2EFE8] hover:bg-[#142921] transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         )}
       </div>
     </div>

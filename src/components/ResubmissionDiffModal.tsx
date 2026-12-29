@@ -11,6 +11,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { ComplianceAnalysis } from '../../shared/types.ts';
+import { optionalAuthFetch } from '../firebase.ts';
+import { useAuthenticatedAssetUrl } from '../utils/artworkBlob.ts';
 import { optimizeLabelFile } from '../utils/imageCompress.ts';
 
 interface ResubmissionDiffModalProps {
@@ -39,11 +41,11 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const latest = analysis.latest_resubmission || null;
-  const displayedRevisedUrl =
-    revisedPreviewUrl ||
-    (latest?.has_revised_artwork
-      ? `/api/analyses/${encodeURIComponent(analysis.id)}/resubmission-artwork?t=${encodeURIComponent(latest.checked_at)}`
-      : null);
+  const storedRevisedUrl = latest?.has_revised_artwork
+    ? `/api/analyses/${encodeURIComponent(analysis.id)}/resubmission-artwork?t=${encodeURIComponent(latest.checked_at)}`
+    : null;
+  const { resolvedUrl: resolvedStoredRevisedUrl } = useAuthenticatedAssetUrl(storedRevisedUrl);
+  const displayedRevisedUrl = revisedPreviewUrl || resolvedStoredRevisedUrl;
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -93,10 +95,13 @@ export const ResubmissionDiffModal: React.FC<ResubmissionDiffModalProps> = ({
     try {
       const formData = new FormData();
       revisedFiles.forEach((f) => formData.append('files', f));
-      const res = await fetch(`/api/analyses/${encodeURIComponent(analysis.id)}/resubmission`, {
-        method: 'POST',
-        body: formData,
-      });
+      const res = await optionalAuthFetch(
+        `/api/analyses/${encodeURIComponent(analysis.id)}/resubmission`,
+        {
+          method: 'POST',
+          body: formData,
+        }
+      );
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Could not verify revised artwork.');

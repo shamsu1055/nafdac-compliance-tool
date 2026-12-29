@@ -48,6 +48,21 @@ import {
   compareResubmissionArtwork,
   explainIngredient,
 } from './server/gemini.ts';
+import { isCloudSqlConfigured } from './src/db/index.ts';
+import {
+  deleteCloudSqlAnalysis,
+  getAllCloudSqlArtworks,
+  getCloudSqlAnalysisById,
+  getCloudSqlArtwork,
+  getCloudSqlResubmissionArtwork,
+  listCloudSqlAnalyses,
+  listCloudSqlFullAnalyses,
+  saveCloudSqlArtworks,
+  saveCloudSqlResubmission,
+  updateCloudSqlAnalysis,
+  upsertCloudSqlAnalysis,
+} from './src/db/store.ts';
+import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -222,8 +237,86 @@ async function startServer() {
     }
   });
 
+  // 0b. Push locally cached dossiers + label artworks into the signed-in user's Cloud SQL archive
+  app.post('/api/cloudsql/sync-local', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!isCloudSqlConfigured()) {
+        res.json({ synced: 0, artworksSynced: 0, analyses: listAnalyses() });
+        return;
+      }
+
+      const uid = req.user!.uid;
+      const email = req.user!.email || '';
+      const displayName = typeof req.user!.name === 'string' ? req.user!.name : null;
+
+      const localRecords = listAllFullAnalyses();
+      const cloudExisting = await listCloudSqlFullAnalyses(uid);
+      const cloudById = new Map(cloudExisting.map((r) => [r.id, r]));
+
+      let synced = 0;
+      let artworksSynced = 0;
+
+      for (const localRec of localRecords) {
+        try {
+          const cloudRec = cloudById.get(localRec.id);
+          const localTime = Date.parse(localRec.updated_at || localRec.created_at || '') || 0;
+          const cloudTime = cloudRec
+            ? Date.parse(cloudRec.updated_at || cloudRec.created_at || '') || 0
+            : -1;
+
+          if (!cloudRec || localTime > cloudTime) {
+            await upsertCloudSqlAnalysis(uid, email, displayName, localRec);
+            synced += 1;
+          }
+
+          // Sync any locally cached multi-panel label artworks if Cloud SQL doesn't have them yet
+          if (!cloudRec || !cloudRec.artwork_count) {
+            const localArtworks = getAllAnalysisArtworks(localRec.id);
+            if (localArtworks.length > 0) {
+              await saveCloudSqlArtworks(
+                uid,
+                localRec.id,
+                localArtworks.map((a, idx) => ({
+                  fileName: localRec.file_name || `panel-${idx + 1}`,
+                  mimeType: a.mimeType,
+                  data: a.data,
+                }))
+              );
+              artworksSynced += localArtworks.length;
+            }
+          }
+
+          // Sync any locally cached resubmission artwork
+          if (localRec.latest_resubmission) {
+            const existingCloudResub = await getCloudSqlResubmissionArtwork(uid, localRec.id);
+            if (!existingCloudResub) {
+              const localResub = getResubmissionArtwork(localRec.id);
+              if (localResub) {
+                await saveCloudSqlResubmission(uid, localRec.id, localRec.latest_resubmission, {
+                  fileName: localRec.latest_resubmission.revised_file_name || 'revised-label',
+                  mimeType: localResub.mime_type,
+                  data: localResub.data,
+                });
+                artworksSynced += 1;
+              }
+            }
+          }
+        } catch (err) {
+          console.error(`Skipping local record ${localRec.id} during Cloud SQL sync:`, err);
+        }
+      }
+
+      const cloudSummaries = await listCloudSqlAnalyses(uid);
+      res.json({ synced, artworksSynced, analyses: cloudSummaries });
+    } catch (error: unknown) {
+      console.error('Cloud SQL local sync failed:', error);
+      const message = error instanceof Error ? error.message : 'Cloud sync failed.';
+      res.status(500).json({ error: message });
+    }
+  });
+
   // 1. Analyze uploaded product label (supports 1 to 4 packaging panels)
-  app.post('/api/analyze', analyzeUpload, async (req: Request, res: Response) => {
+  app.post('/api/analyze', optionalAuth, analyzeUpload, async (req: AuthRequest, res: Response) => {
     try {
       const fileMap = (req.files || {}) as Record<string, Express.Multer.File[]>;
       const uploadedFiles: Express.Multer.File[] = [
@@ -362,7 +455,22 @@ async function startServer() {
       saveAnalysis(analysis);
       saveAnalysisArtworks(analysis.id, artworkItems);
 
-      // Write-through to Google Cloud Firestore + Cloud Storage (non-blocking on failure)
+      // Persist analysis + multi-panel label artworks in Cloud SQL PostgreSQL when signed in
+      if (isCloudSqlConfigured() && req.user?.uid) {
+        try {
+          await upsertCloudSqlAnalysis(
+            req.user.uid,
+            req.user.email || '',
+            typeof req.user.name === 'string' ? req.user.name : null,
+            analysis
+          );
+          await saveCloudSqlArtworks(req.user.uid, analysis.id, artworkItems);
+        } catch (cloudErr) {
+          console.error('Cloud SQL write-through failed on /api/analyze:', cloudErr);
+        }
+      }
+
+      // Write-through to legacy Google Cloud Firestore + Cloud Storage if configured
       if (isCloudSyncReady()) {
         Promise.all([
           syncPushAnalysis(analysis),
@@ -471,20 +579,53 @@ async function startServer() {
   });
 
   // 4. Persistent Analysis History CRUD + Backup Export/Import
-  app.get('/api/analyses', (_req: Request, res: Response) => {
-    res.json({ analyses: listAnalyses() });
+  app.get('/api/analyses', optionalAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (isCloudSqlConfigured() && req.user?.uid) {
+        const cloudList = await listCloudSqlAnalyses(req.user.uid);
+        const localList = listAnalyses();
+        const byId = new Map(cloudList.map((item) => [item.id, item]));
+        for (const item of localList) {
+          const existing = byId.get(item.id);
+          if (!existing || (item.updated_at || '') > (existing.updated_at || '')) {
+            byId.set(item.id, item);
+          }
+        }
+        const merged = Array.from(byId.values()).sort((a, b) =>
+          (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at)
+        );
+        res.json({ analyses: merged });
+        return;
+      }
+      res.json({ analyses: listAnalyses() });
+    } catch (error: unknown) {
+      console.error('Failed to list analyses:', error);
+      res.json({ analyses: listAnalyses() });
+    }
   });
 
-  app.get('/api/analyses/export', (_req: Request, res: Response) => {
-    const records = listAllFullAnalyses();
-    res.json({
-      exported_at: new Date().toISOString(),
-      version: 1,
-      analyses: records,
-    });
+  app.get('/api/analyses/export', optionalAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const records =
+        isCloudSqlConfigured() && req.user?.uid
+          ? await listCloudSqlFullAnalyses(req.user.uid)
+          : listAllFullAnalyses();
+      res.json({
+        exported_at: new Date().toISOString(),
+        version: 1,
+        analyses: records,
+      });
+    } catch (error: unknown) {
+      console.error('Failed to export analyses:', error);
+      res.json({
+        exported_at: new Date().toISOString(),
+        version: 1,
+        analyses: listAllFullAnalyses(),
+      });
+    }
   });
 
-  app.post('/api/analyses/import', (req: Request, res: Response) => {
+  app.post('/api/analyses/import', optionalAuth, async (req: AuthRequest, res: Response) => {
     const rawList = Array.isArray(req.body?.analyses)
       ? req.body.analyses
       : Array.isArray(req.body)
@@ -559,22 +700,52 @@ async function startServer() {
         updated_at: typeof item.updated_at === 'string' && item.updated_at ? item.updated_at : now,
       };
       saveAnalysis(record);
+      if (isCloudSqlConfigured() && req.user?.uid) {
+        try {
+          await upsertCloudSqlAnalysis(
+            req.user.uid,
+            req.user.email || '',
+            typeof req.user.name === 'string' ? req.user.name : null,
+            record
+          );
+        } catch (err) {
+          console.error(`Cloud SQL import upsert failed for ${record.id}:`, err);
+        }
+      }
       if (isCloudSyncReady()) {
         syncPushAnalysis(record).catch(() => {});
       }
       importedCount++;
     }
 
-    res.json({ imported: importedCount, analyses: listAnalyses() });
+    const updatedList =
+      isCloudSqlConfigured() && req.user?.uid
+        ? await listCloudSqlAnalyses(req.user.uid).catch(() => listAnalyses())
+        : listAnalyses();
+    res.json({ imported: importedCount, analyses: updatedList });
   });
 
-  app.get('/api/analyses/:id', (req: Request, res: Response) => {
+  app.get('/api/analyses/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
     const id = String(req.params.id || '').trim();
-    const record = getAnalysisById(id);
+    let record: ComplianceAnalysis | null = null;
+
+    if (isCloudSqlConfigured() && req.user?.uid) {
+      try {
+        record = await getCloudSqlAnalysisById(req.user.uid, id);
+      } catch (err) {
+        console.error('Cloud SQL getAnalysis failed:', err);
+      }
+    }
+
+    if (!record) {
+      record = getAnalysisById(id);
+    }
+
     if (!record) {
       res.status(404).json({ error: 'Analysis record not found.' });
       return;
     }
+
     const cloudStatus = getCloudSyncStatus();
     if (!record.has_artwork && cloudStatus.connected && cloudStatus.bucket_name && record.file_name) {
       record.has_artwork = true;
@@ -592,14 +763,27 @@ async function startServer() {
     res.json(record);
   });
 
-  const serveArtworkPanel = async (req: Request, res: Response, panelIndex: number) => {
+  const serveArtworkPanel = async (req: AuthRequest, res: Response, panelIndex: number) => {
     const id = String(req.params.id || '').trim();
     if (!id || id.length > 100 || !Number.isInteger(panelIndex) || panelIndex < 0 || panelIndex > 3) {
       res.status(400).json({ error: 'Invalid artwork request.' });
       return;
     }
 
-    let artwork = getAnalysisArtwork(id, panelIndex);
+    let artwork: { mime_type: string; data: Buffer } | null = null;
+
+    if (isCloudSqlConfigured() && req.user?.uid) {
+      try {
+        artwork = await getCloudSqlArtwork(req.user.uid, id, panelIndex);
+      } catch (err) {
+        console.error('Cloud SQL getArtwork failed:', err);
+      }
+    }
+
+    if (!artwork) {
+      artwork = getAnalysisArtwork(id, panelIndex);
+    }
+
     if (!artwork && isCloudSyncReady()) {
       const fromCloud = await syncDownloadArtwork(id, panelIndex);
       if (fromCloud && ALLOWED_MIME_TYPES.has(fromCloud.mime_type)) {
@@ -626,20 +810,30 @@ async function startServer() {
     res.send(artwork.data);
   };
 
-  app.get('/api/analyses/:id/artwork', (req: Request, res: Response) => {
+  app.get('/api/analyses/:id/artwork', optionalAuth, (req: AuthRequest, res: Response) => {
     void serveArtworkPanel(req, res, 0);
   });
 
-  app.get('/api/analyses/:id/artworks/:index', (req: Request, res: Response) => {
+  app.get('/api/analyses/:id/artworks/:index', optionalAuth, (req: AuthRequest, res: Response) => {
     const idx = Number(req.params.index);
     void serveArtworkPanel(req, res, idx);
   });
 
   // 4b. Side-by-Side Re-Submission Artwork Verification
-  app.post('/api/analyses/:id/resubmission', analyzeUpload, async (req: Request, res: Response) => {
+  app.post('/api/analyses/:id/resubmission', optionalAuth, analyzeUpload, async (req: AuthRequest, res: Response) => {
     try {
       const id = String(req.params.id || '').trim();
-      const existing = getAnalysisById(id);
+      let existing: ComplianceAnalysis | null = null;
+      if (isCloudSqlConfigured() && req.user?.uid) {
+        try {
+          existing = await getCloudSqlAnalysisById(req.user.uid, id);
+        } catch (err) {
+          console.error('Cloud SQL getAnalysis for resubmission failed:', err);
+        }
+      }
+      if (!existing) {
+        existing = getAnalysisById(id);
+      }
       if (!existing) {
         res.status(404).json({ error: 'Original vetting record not found.' });
         return;
@@ -665,10 +859,25 @@ async function startServer() {
         }
       }
 
-      const originalFiles = getAllAnalysisArtworks(id).map((a) => ({
-        buffer: a.data,
-        mimeType: a.mimeType,
-      }));
+      let originalFiles: Array<{ buffer: Buffer; mimeType: string }> = [];
+      if (isCloudSqlConfigured() && req.user?.uid) {
+        try {
+          const cloudArtworks = await getAllCloudSqlArtworks(req.user.uid, id);
+          originalFiles = cloudArtworks.map((a) => ({
+            buffer: a.data,
+            mimeType: a.mimeType,
+          }));
+        } catch (err) {
+          console.error('Cloud SQL getAllArtworks failed:', err);
+        }
+      }
+      if (originalFiles.length === 0) {
+        originalFiles = getAllAnalysisArtworks(id).map((a) => ({
+          buffer: a.data,
+          mimeType: a.mimeType,
+        }));
+      }
+
       const validSections = getValidRegulationSections();
       const validSectionSet = new Set(validSections);
       const regulationsContext = getRelevantRegulationsContext(existing.product_category);
@@ -711,11 +920,11 @@ async function startServer() {
             description: ni.description.trim(),
             regulation_cited: validSectionSet.has(ni.regulation_cited)
               ? ni.regulation_cited
-              : matchRegulationForIssue(ni.description, existing.product_category),
+              : matchRegulationForIssue(ni.description, existing!.product_category),
             severity: ALLOWED_SEVERITIES.has(ni.severity) ? ni.severity : 'Major',
           })),
         resolved_correction_indices: (diff.resolved_correction_indices || []).filter(
-          (n) => Number.isInteger(n) && n >= 0 && n < existing.suggested_corrections.length
+          (n) => Number.isInteger(n) && n >= 0 && n < existing!.suggested_corrections.length
         ),
         has_revised_artwork: true,
       };
@@ -725,25 +934,49 @@ async function startServer() {
         mimeType: primaryRevised.mimetype,
         data: primaryRevised.buffer,
       };
-      const updated = saveResubmissionCheck(id, sanitizedResult, revisedItem);
 
-      if (updated && isCloudSyncReady()) {
+      let updated: ComplianceAnalysis | null = null;
+      if (isCloudSqlConfigured() && req.user?.uid) {
+        try {
+          updated = await saveCloudSqlResubmission(req.user.uid, id, sanitizedResult, revisedItem);
+        } catch (err) {
+          console.error('Cloud SQL saveResubmission failed:', err);
+        }
+      }
+
+      const localUpdated = saveResubmissionCheck(id, sanitizedResult, revisedItem);
+      const finalUpdated = updated || localUpdated;
+
+      if (finalUpdated && isCloudSyncReady()) {
         Promise.all([
-          syncPushAnalysis(updated),
+          syncPushAnalysis(finalUpdated),
           syncUploadResubmissionArtwork(id, revisedItem),
         ]).catch(() => {});
       }
 
-      res.status(200).json(updated);
+      res.status(200).json(finalUpdated);
     } catch (err) {
       const { status, message } = formatGeminiError(err);
       res.status(status).json({ error: message });
     }
   });
 
-  app.get('/api/analyses/:id/resubmission-artwork', async (req: Request, res: Response) => {
+  app.get('/api/analyses/:id/resubmission-artwork', optionalAuth, async (req: AuthRequest, res: Response) => {
     const id = String(req.params.id || '').trim();
-    let artwork = getResubmissionArtwork(id);
+    let artwork: { mime_type: string; data: Buffer } | null = null;
+
+    if (isCloudSqlConfigured() && req.user?.uid) {
+      try {
+        artwork = await getCloudSqlResubmissionArtwork(req.user.uid, id);
+      } catch (err) {
+        console.error('Cloud SQL getResubmissionArtwork failed:', err);
+      }
+    }
+
+    if (!artwork) {
+      artwork = getResubmissionArtwork(id);
+    }
+
     if (!artwork && isCloudSyncReady()) {
       const fromCloud = await syncDownloadResubmissionArtwork(id);
       if (fromCloud && ALLOWED_MIME_TYPES.has(fromCloud.mime_type)) {
@@ -762,7 +995,7 @@ async function startServer() {
     res.send(artwork.data);
   });
 
-  app.patch('/api/analyses/:id', (req: Request, res: Response) => {
+  app.patch('/api/analyses/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
     const id = String(req.params.id || '').trim();
     const patch: AnalysisPatchPayload = {};
     let hasAnyField = false;
@@ -863,7 +1096,17 @@ async function startServer() {
       return;
     }
 
-    const updated = updateAnalysisRecord(id, patch);
+    let cloudUpdated: ComplianceAnalysis | null = null;
+    if (isCloudSqlConfigured() && req.user?.uid) {
+      try {
+        cloudUpdated = await updateCloudSqlAnalysis(req.user.uid, id, patch);
+      } catch (err) {
+        console.error('Cloud SQL patch failed:', err);
+      }
+    }
+
+    const localUpdated = updateAnalysisRecord(id, patch);
+    const updated = cloudUpdated || localUpdated;
     if (!updated) {
       res.status(404).json({ error: 'Analysis record not found.' });
       return;
@@ -874,10 +1117,18 @@ async function startServer() {
     res.json(updated);
   });
 
-  app.delete('/api/analyses/:id', (req: Request, res: Response) => {
+  app.delete('/api/analyses/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
     const id = String(req.params.id || '').trim();
-    const deleted = deleteAnalysis(id);
-    if (!deleted) {
+    let deletedCloud = false;
+    if (isCloudSqlConfigured() && req.user?.uid) {
+      try {
+        deletedCloud = await deleteCloudSqlAnalysis(req.user.uid, id);
+      } catch (err) {
+        console.error('Cloud SQL delete failed:', err);
+      }
+    }
+    const deletedLocal = deleteAnalysis(id);
+    if (!deletedCloud && !deletedLocal) {
       res.status(404).json({ error: 'Analysis record not found.' });
       return;
     }

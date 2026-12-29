@@ -26,11 +26,13 @@ import type { ComplianceAnalysis, ComplianceIssue, IssueSeverity } from '../../s
 import { ArtworkLightboxModal } from './ArtworkLightboxModal.tsx';
 import { RegulationLinkedText } from './RegulationLinkedText.tsx';
 import { ResubmissionDiffModal } from './ResubmissionDiffModal.tsx';
+import { useAuthenticatedArtworkPanels } from '../utils/artworkBlob.ts';
 
 interface ResultsViewProps {
   analysis: ComplianceAnalysis;
   previewUrls: string[];
   previewMimes: string[];
+  authKey?: string | null;
   isSaving: boolean;
   onSelectRegulation: (section: string) => void;
   onSelectIngredient: (ingredient: string) => void;
@@ -109,6 +111,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   analysis,
   previewUrls,
   previewMimes,
+  authKey,
   isSaving,
   onSelectRegulation,
   onSelectIngredient,
@@ -122,7 +125,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onOpenAdvisory,
   onNotify,
 }) => {
-  const artworkPanels = useMemo(() => {
+  const rawArtworkPanels = useMemo(() => {
     if (previewUrls.length > 0) {
       return previewUrls.map((url, idx) => ({
         src: url,
@@ -166,17 +169,32 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     analysis.file_name,
   ]);
 
+  const artworkPanels = useAuthenticatedArtworkPanels(rawArtworkPanels, authKey);
   const [activePanelIndex, setActivePanelIndex] = useState(0);
   const currentPanel = artworkPanels[activePanelIndex] || artworkPanels[0] || null;
-  const resolvedArtworkUrl = currentPanel?.src || null;
+  const resolvedArtworkUrl = currentPanel?.resolvedSrc || null;
+  const resolvedArtworkLoading = Boolean(currentPanel?.loading);
   const resolvedArtworkMime = currentPanel?.mimeType || analysis.file_mime || 'image/png';
+  const lightboxPanels = useMemo(
+    () =>
+      artworkPanels
+        .map((p, idx) => ({ ...p, panelIndex: idx }))
+        .filter((p) => Boolean(p.resolvedSrc))
+        .map((p) => ({
+          src: p.resolvedSrc!,
+          mimeType: p.mimeType,
+          label: p.label,
+          panelIndex: p.panelIndex,
+        })),
+    [artworkPanels]
+  );
 
   const [hoveredIssueText, setHoveredIssueText] = useState<string>('');
   const [hoveredIngredient, setHoveredIngredient] = useState<string>('');
   const [copiedDirective, setCopiedDirective] = useState(false);
   const [copiedChecklist, setCopiedChecklist] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [showLabelPreview, setShowLabelPreview] = useState<boolean>(artworkPanels.length > 0);
+  const [showLabelPreview, setShowLabelPreview] = useState<boolean>(rawArtworkPanels.length > 0);
   const [artworkLoadFailed, setArtworkLoadFailed] = useState(false);
   const [pinArtwork, setPinArtwork] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -200,7 +218,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const [notesDirty, setNotesDirty] = useState(false);
 
   useEffect(() => {
-    setShowLabelPreview(artworkPanels.length > 0);
+    setShowLabelPreview(rawArtworkPanels.length > 0);
     setActivePanelIndex(0);
     setArtworkLoadFailed(false);
     setLightboxOpen(false);
@@ -216,7 +234,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setCheckedCorrections(new Set(analysis.checked_corrections || []));
     setOfficerNotesDraft(analysis.officer_notes || '');
     setNotesDirty(false);
-  }, [analysis.id, artworkPanels.length]);
+  }, [analysis.id, rawArtworkPanels.length]);
 
   useEffect(() => {
     if (!isEditingMeta) {
@@ -232,7 +250,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   ]);
 
   const isCompliant = analysis.compliance_status === 'Compliant';
-  const hasDisplayableArtwork = Boolean(resolvedArtworkUrl) && !artworkLoadFailed;
+  const hasDisplayableArtwork =
+    Boolean(currentPanel) && !currentPanel?.failed && !artworkLoadFailed;
 
   const reasoningSections = useMemo(
     () => parseReasoningSummary(analysis.analysis_reasoning || ''),
@@ -994,7 +1013,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
         {/* Left Inspection Rail (4 cols): Studio-Plinth Artwork Proof, Reasoning & Ingredient Pills */}
         <div className="lg:col-span-4 lg:order-1 space-y-6">
-          {showLabelPreview && hasDisplayableArtwork && resolvedArtworkUrl && (
+          {showLabelPreview && hasDisplayableArtwork && (resolvedArtworkUrl || resolvedArtworkLoading) && (
             <section
               className={`bg-[var(--surface-sheet)] border rounded-2xl p-5 transition-colors duration-150 shadow-[0_14px_34px_-26px_rgba(8,72,45,0.16)] ${
                 pinArtwork
@@ -1044,9 +1063,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={!resolvedArtworkUrl}
                     onClick={() => setLightboxOpen(true)}
                     title="Inspect full-size artwork with zoom and rotate"
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                     <span>Zoom</span>
@@ -1076,7 +1096,13 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 </div>
               )}
 
-              {resolvedArtworkMime === 'application/pdf' ? (
+              {resolvedArtworkLoading || !resolvedArtworkUrl ? (
+                <div className="w-full h-56 rounded-xl bg-[#E3ECD7] dark:bg-[#10241C] border border-[var(--border-subtle)] flex items-center justify-center animate-pulse">
+                  <span className="type-sm font-medium text-[var(--ink-muted)]">
+                    Loading label artwork...
+                  </span>
+                </div>
+              ) : resolvedArtworkMime === 'application/pdf' ? (
                 <button
                   type="button"
                   onClick={() => setLightboxOpen(true)}
@@ -1344,8 +1370,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           mimeType={resolvedArtworkMime}
           fileName={analysis.file_name}
           productName={analysis.product_name}
-          panels={artworkPanels}
-          initialPanelIndex={activePanelIndex}
+          panels={lightboxPanels}
+          initialPanelIndex={Math.max(
+            0,
+            lightboxPanels.findIndex((p) => p.panelIndex === activePanelIndex)
+          )}
+          issues={indexedIssues}
+          initialShowPins={showPins}
+          activeIssueId={activeIssueId}
+          onSelectIssue={setActiveIssueId}
           onClose={() => setLightboxOpen(false)}
         />
       )}
@@ -1354,7 +1387,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       {resubmissionOpen && (
         <ResubmissionDiffModal
           analysis={analysis}
-          originalArtworkUrl={artworkPanels[0]?.src || null}
+          originalArtworkUrl={artworkPanels[0]?.resolvedSrc || null}
           onUpdatedAnalysis={(updated) => {
             onAnalysisUpdated(updated);
             onNotify?.('Re-submission verification complete');

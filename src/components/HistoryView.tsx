@@ -196,16 +196,16 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           <div className="min-w-0">
             <p className="type-sm font-semibold text-[var(--ink-primary)] truncate">
               {cloudSyncError
-                ? 'Firebase Cloud Sync needs attention'
+                ? 'Cloud sync needs attention'
                 : firebaseUser
-                ? `Firebase Cloud Sync active · ${firebaseUser.email || firebaseUser.displayName || 'Google Account'}`
+                ? `Google Cloud Sync active · ${firebaseUser.email || firebaseUser.displayName || 'Google Account'}`
                 : 'Sign in with Google for automatic cloud sync'}
             </p>
             <p className="text-[12px] text-[var(--ink-muted)] truncate">
               {cloudSyncError
                 ? cloudSyncError
                 : firebaseUser
-                ? `${cloudSyncedCount} ${cloudSyncedCount === 1 ? 'dossier' : 'dossiers'} synced in Firestore${
+                ? `${cloudSyncedCount} ${cloudSyncedCount === 1 ? 'dossier' : 'dossiers'} & label artwork synced${
                     cloudLastSyncedAt
                       ? ` · Updated ${new Date(cloudLastSyncedAt).toLocaleTimeString([], {
                           hour: '2-digit',
@@ -213,7 +213,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                         })}`
                       : ''
                   }`
-                : 'Sync your vetting archive, officer notes, revision checklists, and Gazette bookmarks across devices.'}
+                : 'Sync your vetting archive, uploaded label artwork, officer notes, and Gazette bookmarks privately across devices.'}
             </p>
           </div>
         </div>

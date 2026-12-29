@@ -100,14 +100,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     <header
       className={`z-40 w-full no-print transition-[background-color,border-color,box-shadow] duration-200 ease-[var(--ease-snappy)] ${headerBarClass}`}
     >
-      <div className="w-full max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10 h-[72px] grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] items-center gap-4">
+      <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-3">
         {/* Brand Masthead Lockup — returns smoothly to the studio landing cover */}
-        <div className="justify-self-start min-w-0">
+        <div className="shrink-0">
           <button
             type="button"
             onClick={handleBrandAction}
             title="Return to studio cover"
-            className="flex items-center gap-2.5 text-left shrink-0 rounded-full pr-2 py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="flex items-center gap-2.5 text-left shrink-0 rounded-full pr-1.5 py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             {!logoError ? (
               <img
@@ -123,15 +123,23 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               </div>
             )}
             <span className="font-gazette text-[length:var(--text-brand)] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] whitespace-nowrap shrink-0">
-              NAFDAC <span className="text-[var(--accent-ink)] font-normal">· CHP Vetter</span>
+              NAFDAC
+              <span
+                className={`text-[var(--accent-ink)] font-normal ${
+                  showResultsActions ? 'hidden sm:inline lg:hidden xl:inline' : 'hidden sm:inline'
+                }`}
+              >
+                {' '}
+                · CHP Vetter
+              </span>
             </span>
           </button>
         </div>
 
-        {/* Dead-Center Single-Line Desktop Navigation (mirrors landing hero bar) */}
+        {/* Single-Line Desktop Navigation */}
         <nav
           aria-label="Main navigation"
-          className="hidden md:flex justify-self-center items-center gap-2"
+          className="hidden lg:flex items-center gap-1 xl:gap-1.5 shrink-0"
         >
           {navItems.map((item) => {
             const active = isNavActive(item.id);
@@ -141,7 +149,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full type-sm transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                className={`relative inline-flex items-center gap-1 px-3 xl:px-3.5 py-1.5 xl:py-2 rounded-full type-sm transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   active
                     ? 'text-[var(--accent-ink)] font-semibold'
                     : 'font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]/70'
@@ -170,25 +178,30 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         </nav>
 
         {/* Contextual Pill Actions & Matching Mint/Dark Theme Pill */}
-        <div className="justify-self-end flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {showResultsActions && (
             <>
               <button
                 type="button"
                 onClick={onStartNewInspection}
-                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                title="Start a new label vetting"
+                className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 xl:px-3.5 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] type-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
-                <Plus className="w-4 h-4" />
-                <span>New vetting</span>
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>
+                  New<span className="hidden xl:inline"> vetting</span>
+                </span>
               </button>
               <button
                 type="button"
                 onClick={onOpenAdvisory}
-                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                title="Export official NAFDAC advisory report"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 xl:px-4 rounded-full type-sm font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
-                <Download className="w-4 h-4" />
-                <span className="hidden sm:inline">Export advisory</span>
-                <span className="sm:hidden">Export</span>
+                <Download className="w-4 h-4 shrink-0" />
+                <span>
+                  Export<span className="hidden xl:inline"> advisory</span>
+                </span>
               </button>
             </>
           )}
@@ -199,21 +212,31 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               type="button"
               onClick={onOpenCloudSync}
               title={`Cloud synced as ${firebaseUser.email || firebaseUser.displayName || 'Google Account'}`}
-              className="inline-flex items-center gap-2 h-9 pl-1.5 pr-3 rounded-full bg-[var(--surface-sheet)] border border-[var(--accent-primary)]/35 hover:border-[var(--accent-primary)] text-[var(--ink-primary)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              className={`relative inline-flex items-center justify-center h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--accent-primary)]/35 hover:border-[var(--accent-primary)] text-[var(--ink-primary)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                showResultsActions ? 'w-9 p-0' : 'w-9 p-0 xl:w-auto xl:gap-2 xl:pl-1.5 xl:pr-3'
+              }`}
             >
               {firebaseUser.photoURL ? (
                 <img
                   src={firebaseUser.photoURL}
                   alt=""
                   referrerPolicy="no-referrer"
-                  className="w-6 h-6 rounded-full object-cover shrink-0"
+                  className="w-7 h-7 rounded-full object-cover shrink-0"
                 />
               ) : (
-                <span className="w-6 h-6 rounded-full bg-[var(--accent-primary)] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-full bg-[var(--accent-primary)] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {(firebaseUser.displayName || firebaseUser.email || 'U').slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <span className="hidden lg:inline text-[var(--accent-ink)] font-semibold">Synced</span>
+              {!showResultsActions && (
+                <span className="hidden xl:inline text-[var(--accent-ink)] font-semibold">Synced</span>
+              )}
+              <span
+                aria-hidden="true"
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--surface-sheet)] ${
+                  showResultsActions ? '' : 'xl:hidden'
+                }`}
+              />
             </button>
           ) : (
             <button
@@ -221,10 +244,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               disabled={!authReady || isSigningIn}
               onClick={onSignInGoogle}
               title="Sign in with Google for Firebase Cloud Sync"
-              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 text-[var(--ink-primary)] hover:text-[var(--accent-ink)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              className={`hidden sm:inline-flex items-center justify-center gap-1.5 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 text-[var(--ink-primary)] hover:text-[var(--accent-ink)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                showResultsActions ? 'w-9 p-0' : 'px-3.5'
+              }`}
             >
-              <Cloud className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-              <span>{isSigningIn ? 'Signing in...' : 'Sign in'}</span>
+              <Cloud className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+              {!showResultsActions && (
+                <span>{isSigningIn ? 'Signing in...' : 'Sign in'}</span>
+              )}
             </button>
           )}
 
@@ -243,37 +270,39 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to light studio theme' : 'Switch to dark emerald theme'}
             title={isDark ? 'Switch to light studio theme' : 'Switch to dark emerald theme'}
-            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] type-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+              showResultsActions ? 'w-9 p-0 xl:w-auto xl:px-3.5' : 'w-9 p-0 sm:w-auto sm:px-3.5'
+            }`}
           >
             {isDark ? (
               <>
-                <Sun className="w-4 h-4 text-[#E6D19E]" />
-                <span className="hidden sm:inline">Mint</span>
+                <Sun className="w-4 h-4 text-[#E6D19E] shrink-0" />
+                <span className={showResultsActions ? 'hidden xl:inline' : 'hidden sm:inline'}>Mint</span>
               </>
             ) : (
               <>
-                <Moon className="w-4 h-4 text-[var(--accent-ink)]" />
-                <span className="hidden sm:inline">Dark</span>
+                <Moon className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+                <span className={showResultsActions ? 'hidden xl:inline' : 'hidden sm:inline'}>Dark</span>
               </>
             )}
           </button>
 
-          {/* Mobile Navigation Toggle */}
+          {/* Mobile & Tablet Navigation Toggle */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-expanded={mobileMenuOpen}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-full bg-[var(--surface-sheet)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors duration-150 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Dropdown Navigation */}
+      {/* Mobile & Tablet Dropdown Navigation */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--surface-sheet)]">
+        <div className="lg:hidden border-t border-[var(--border-subtle)] bg-[var(--surface-sheet)]">
           <nav
             aria-label="Mobile navigation"
             className="max-w-[1200px] mx-auto px-5 py-3 flex flex-col gap-1"

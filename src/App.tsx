@@ -11,9 +11,11 @@ import type {
 } from '../shared/types.ts';
 import {
   auth,
+  authFetch,
   FIREBASE_PROJECT_ID,
   getFirestoreUpgradeUrl,
   isQuotaExceededError,
+  optionalAuthFetch,
   signInWithGoogle,
   signOutFromGoogle,
 } from './firebase.ts';
@@ -194,7 +196,7 @@ export default function App() {
 
   const fetchHistory = useCallback(async () => {
     try {
-      const res = await fetch('/api/analyses');
+      const res = await optionalAuthFetch('/api/analyses');
       if (res.ok) {
         const data = await res.json();
         setHistoryList(data.analyses || []);
@@ -370,6 +372,32 @@ export default function App() {
     return unsubscribe;
   }, [authReady, firebaseUid, profileReady, formatCloudError]);
 
+  // Cloud SQL PostgreSQL sync on sign-in/sign-out (syncs local dossiers + label artworks)
+  useEffect(() => {
+    if (!authReady) return;
+    if (!firebaseUid) {
+      void fetchHistory();
+      return;
+    }
+
+    let cancelled = false;
+    authFetch('/api/cloudsql/sync-local', { method: 'POST' })
+      .then(async (res) => {
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data?.analyses)) {
+          setHistoryList(data.analyses as AnalysisSummary[]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) void fetchHistory();
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUid, fetchHistory]);
+
   // Unified Archive: merges local SQLite summaries with live Firestore cloud dossiers
   const mergedHistoryList = useMemo<AnalysisSummary[]>(() => {
     const byId = new Map<string, AnalysisSummary>();
@@ -445,10 +473,27 @@ export default function App() {
 
     setIsSyncingCloud(true);
     try {
-      // 1. Export all full local SQLite dossiers
+      // 0. Sync any local dossiers + raw label artworks into Cloud SQL PostgreSQL
+      let artworksSynced = 0;
+      try {
+        const sqlRes = await authFetch('/api/cloudsql/sync-local', { method: 'POST' });
+        if (sqlRes.ok) {
+          const sqlData = await sqlRes.json();
+          if (typeof sqlData?.artworksSynced === 'number') {
+            artworksSynced = sqlData.artworksSynced;
+          }
+          if (Array.isArray(sqlData?.analyses)) {
+            setHistoryList(sqlData.analyses as AnalysisSummary[]);
+          }
+        }
+      } catch {
+        // continue with Firestore sync
+      }
+
+      // 1. Export all full dossiers for the signed-in officer
       let localRecords: ComplianceAnalysis[] = [];
       try {
-        const exportRes = await fetch('/api/analyses/export');
+        const exportRes = await optionalAuthFetch('/api/analyses/export');
         if (exportRes.ok) {
           const exported = await exportRes.json();
           if (Array.isArray(exported?.analyses)) {
@@ -456,14 +501,13 @@ export default function App() {
           }
         }
       } catch {
-        // fallback to browser mirror if local export unavailable
         localRecords = readLocalArchive();
       }
 
       const cloudMap = cloudAnalysesMapRef.current;
       const localMap = new Map<string, ComplianceAnalysis>(localRecords.map((r) => [r.id, r]));
 
-      // 2. Push local-only or newer local dossiers up to Firestore
+      // 2. Push newer dossiers up to Firestore
       let pushed = 0;
       for (const localRec of localRecords) {
         const cloudRec = cloudMap[localRec.id];
@@ -473,7 +517,7 @@ export default function App() {
         }
       }
 
-      // 3. Pull cloud-only or newer cloud dossiers down into local SQLite
+      // 3. Pull cloud-only or newer cloud dossiers down into Cloud SQL & local cache
       const toImportLocally: ComplianceAnalysis[] = [];
       for (const cloudRec of Object.values(cloudMap) as ComplianceAnalysis[]) {
         const localRec = localMap.get(cloudRec.id);
@@ -484,7 +528,7 @@ export default function App() {
 
       let pulled = 0;
       if (toImportLocally.length > 0) {
-        const importRes = await fetch('/api/analyses/import', {
+        const importRes = await optionalAuthFetch('/api/analyses/import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ analyses: toImportLocally }),
@@ -503,9 +547,11 @@ export default function App() {
       setCloudIsQuotaError(false);
 
       showToast(
-        pulled > 0 || pushed > 0
-          ? `Firebase sync complete (${pulled} pulled, ${pushed} pushed)`
-          : 'Firebase cloud archive is up to date'
+        artworksSynced > 0
+          ? `Cloud sync complete (${artworksSynced} label ${artworksSynced === 1 ? 'image' : 'images'} uploaded)`
+          : pulled > 0 || pushed > 0
+          ? `Cloud sync complete (${pulled} pulled, ${pushed} pushed)`
+          : 'Cloud archive and label artwork are up to date'
       );
     } catch (err) {
       const formatted = formatCloudError(err);
@@ -656,7 +702,7 @@ export default function App() {
       });
       formData.append('category', 'Cosmetics');
 
-      const res = await fetch('/api/analyze', {
+      const res = await optionalAuthFetch('/api/analyze', {
         method: 'POST',
         body: formData,
         signal: controller.signal,
@@ -745,7 +791,7 @@ export default function App() {
         formData.append('files', item.file);
         formData.append('category', 'Cosmetics');
 
-        const res = await fetch('/api/analyze', {
+        const res = await optionalAuthFetch('/api/analyze', {
           method: 'POST',
           body: formData,
         });
@@ -803,16 +849,16 @@ export default function App() {
   const handleOpenSavedAnalysis = async (id: string) => {
     const cloudFallback = cloudAnalysesMapRef.current[id];
     try {
-      const res = await fetch(`/api/analyses/${encodeURIComponent(id)}`);
+      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(id)}`);
       if (!res.ok) {
         if (cloudFallback) {
-          // Hydrate cloud-synced dossier into local SQLite transparently so edits & exports work
+          // Hydrate cloud-synced dossier into server store transparently so edits & exports work
           setSelectedFiles([]);
           setActiveAnalysis(cloudFallback);
           setLocalBackupCount(mirrorAnalysisToLocal(cloudFallback).length);
           setActiveView('results');
           window.scrollTo({ top: 0, behavior: 'auto' });
-          void fetch('/api/analyses/import', {
+          void optionalAuthFetch('/api/analyses/import', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ analyses: [cloudFallback] }),
@@ -857,7 +903,7 @@ export default function App() {
     if (!activeAnalysis) return;
     setIsSavingEdits(true);
     try {
-      const res = await fetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ issues: nextIssues }),
@@ -887,7 +933,7 @@ export default function App() {
     if (!activeAnalysis) return false;
     setIsSavingEdits(true);
     try {
-      const res = await fetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -914,7 +960,7 @@ export default function App() {
   const handleUpdateCheckedCorrections = async (indices: number[]) => {
     if (!activeAnalysis) return;
     try {
-      const res = await fetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ checked_corrections: indices }),
@@ -934,7 +980,7 @@ export default function App() {
     if (!activeAnalysis) return false;
     setIsSavingEdits(true);
     try {
-      const res = await fetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
+      const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(activeAnalysis.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ officer_notes: notes }),
@@ -959,7 +1005,7 @@ export default function App() {
 
   const handleExportArchiveBackup = async () => {
     try {
-      const res = await fetch('/api/analyses/export');
+      const res = await optionalAuthFetch('/api/analyses/export');
       if (!res.ok) throw new Error('Could not export archive backup.');
       const data = await res.json();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -979,7 +1025,7 @@ export default function App() {
   };
 
   const importAnalysesPayload = async (analyses: ComplianceAnalysis[]) => {
-    const res = await fetch('/api/analyses/import', {
+    const res = await optionalAuthFetch('/api/analyses/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ analyses }),
@@ -1057,9 +1103,9 @@ export default function App() {
 
   const handleDeleteSavedAnalysis = async (id: string) => {
     try {
-      const existsLocally = historyList.some((item) => item.id === id);
-      if (existsLocally) {
-        const res = await fetch(`/api/analyses/${encodeURIComponent(id)}`, {
+      const existsOnServer = historyList.some((item) => item.id === id) || Boolean(firebaseUid);
+      if (existsOnServer) {
+        const res = await optionalAuthFetch(`/api/analyses/${encodeURIComponent(id)}`, {
           method: 'DELETE',
         });
         if (!res.ok && res.status !== 404) {
@@ -1174,6 +1220,7 @@ export default function App() {
                   analysis={activeAnalysis}
                   previewUrls={previewUrls}
                   previewMimes={previewMimes}
+                  authKey={firebaseUid}
                   isSaving={isSavingEdits}
                   onSelectRegulation={setSelectedRegulation}
                   onSelectIngredient={setSelectedIngredient}
